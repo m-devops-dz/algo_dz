@@ -10,6 +10,7 @@ using AlgoDZ.App.Localization;
 using AlgoDZ.App.Views.Dialogs;
 using AlgoDZ.App.Views.TextualEditor;
 using AlgoDZ.Core.Ast;
+using AlgoDZ.Core.Runtime;
 using AlgoDZ.Core.Syntax;
 using AlgoDZ.Core.TypeChecking;
 
@@ -22,6 +23,7 @@ namespace AlgoDZ.App.Views.FlowchartEditor
         private AssignmentOperator _assignOp = AssignmentOperator.Equals;
         private string _selectedStatementId;
         private string _activeDebugStatementId;
+        private ExecutionPathState _executionPath;
         private double _zoom = 1.0;
         private Point _dragStartPoint;
         private string _dragCandidateId;
@@ -74,7 +76,12 @@ namespace AlgoDZ.App.Views.FlowchartEditor
             DockPanel.SetDock(leftTools, Dock.Left);
             topBar.Children.Add(leftTools);
 
-            var zoomTools = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var zoomTools = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                FlowDirection = FlowDirection.LeftToRight
+            };
             var zoomOut = MakeBtn(" − ", () => SetZoom(_zoom - 0.1));
             _zoomLabel = new TextBlock { Text = "100%", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0), FontSize = 12 };
             var zoomIn = MakeBtn(" + ", () => SetZoom(_zoom + 0.1));
@@ -153,6 +160,7 @@ namespace AlgoDZ.App.Views.FlowchartEditor
             _assignOp = assignOp;
             _selectedStatementId = null;
             _activeDebugStatementId = null;
+            _executionPath = null;
             Redraw();
         }
 
@@ -166,7 +174,45 @@ namespace AlgoDZ.App.Views.FlowchartEditor
         public void HighlightDebugStatement(string statementId)
         {
             _activeDebugStatementId = statementId;
+            if (statementId == null)
+            {
+                _executionPath = null;
+            }
             Redraw();
+        }
+
+        public void SetExecutionPath(ExecutionPathState pathState)
+        {
+            _executionPath = pathState;
+            _activeDebugStatementId = pathState?.ActiveStatementId;
+            Redraw();
+        }
+
+        public void ClearExecutionPath()
+        {
+            _executionPath = null;
+            _activeDebugStatementId = null;
+            Redraw();
+        }
+
+        private enum EdgeVisualState
+        {
+            Default,
+            Visited,
+            LastStep
+        }
+
+        private EdgeVisualState GetEdgeState(string edgeKey)
+        {
+            if (_executionPath == null || string.IsNullOrEmpty(edgeKey)) return EdgeVisualState.Default;
+            if (_executionPath.LastStepEdges.Contains(edgeKey)) return EdgeVisualState.LastStep;
+            if (_executionPath.VisitedEdges.Contains(edgeKey)) return EdgeVisualState.Visited;
+            return EdgeVisualState.Default;
+        }
+
+        private bool IsStatementVisited(string stmtId)
+        {
+            return _executionPath != null && !string.IsNullOrEmpty(stmtId) && _executionPath.VisitedStatements.Contains(stmtId);
         }
 
         public void RefreshLocalizedLabels()
@@ -229,14 +275,16 @@ namespace AlgoDZ.App.Views.FlowchartEditor
             double currentY = marginY;
 
             // START oval
-            DrawTerminalOval(spineX, currentY, loc["FlowStart"]);
+            bool startHighlighted = _executionPath != null && _executionPath.IsStarted;
+            DrawTerminalOval(spineX, currentY, loc["FlowStart"], isHighlighted: startHighlighted, isCompletedEnd: false);
             currentY += 40;
 
             // Render main statement sequence
-            double endY = DrawList(_document.Statements, spineX, currentY);
+            double endY = DrawList(_document.Statements, spineX, currentY, FlowPathKeys.RootListKey);
 
             // END oval
-            DrawTerminalOval(spineX, endY, loc["FlowEnd"]);
+            bool endCompleted = _executionPath != null && _executionPath.IsCompleted;
+            DrawTerminalOval(spineX, endY, loc["FlowEnd"], isHighlighted: endCompleted, isCompletedEnd: endCompleted);
             double totalHeight = endY + 40 + marginY;
             double totalWidth = Math.Max(680, spineX + bodyMetrics.RightWidth + marginX + 60);
 
@@ -311,19 +359,19 @@ namespace AlgoDZ.App.Views.FlowchartEditor
             }
         }
 
-        private double DrawList(List<StatementNode> list, double spineX, double startY)
+        private double DrawList(List<StatementNode> list, double spineX, double startY, string listKey)
         {
             double y = startY;
 
             // Leading connector with insertion dot at index 0
-            DrawConnectorWithDot(spineX, y, y + SegmentGap, list, 0);
+            DrawConnectorWithDot(spineX, y, y + SegmentGap, list, 0, FlowPathKeys.Connector(listKey, 0));
             y += SegmentGap;
 
             for (int i = 0; i < list.Count; i++)
             {
                 var stmt = list[i];
                 y = DrawStatement(stmt, spineX, y);
-                DrawConnectorWithDot(spineX, y, y + SegmentGap, list, i + 1);
+                DrawConnectorWithDot(spineX, y, y + SegmentGap, list, i + 1, FlowPathKeys.Connector(listKey, i + 1));
                 y += SegmentGap;
             }
 
@@ -334,6 +382,7 @@ namespace AlgoDZ.App.Views.FlowchartEditor
         {
             bool isSelected = stmt.Id == _selectedStatementId;
             bool isActive = stmt.Id == _activeDebugStatementId;
+            bool isVisited = IsStatementVisited(stmt.Id);
             string label = AlgorithmFormatter.FormatFlowchartLabel(stmt, _keywordLanguage, _assignOp);
             var loc = LocalizationService.Instance;
 
@@ -341,15 +390,15 @@ namespace AlgoDZ.App.Views.FlowchartEditor
             {
                 case ReadStatement _:
                 case WriteStatement _:
-                    DrawParallelogram(spineX, topY, NodeWidth, NodeHeight, label, stmt, isSelected, isActive);
+                    DrawParallelogram(spineX, topY, NodeWidth, NodeHeight, label, stmt, isSelected, isActive, isVisited);
                     return topY + NodeHeight;
 
                 case AssignStatement _:
-                    DrawRectangleNode(spineX, topY, NodeWidth, NodeHeight, label, stmt, isSelected, isActive, isComment: false);
+                    DrawRectangleNode(spineX, topY, NodeWidth, NodeHeight, label, stmt, isSelected, isActive, isVisited, isComment: false);
                     return topY + NodeHeight;
 
                 case CommentStatement _:
-                    DrawRectangleNode(spineX, topY, NodeWidth, NodeHeight, label, stmt, isSelected, isActive, isComment: true);
+                    DrawRectangleNode(spineX, topY, NodeWidth, NodeHeight, label, stmt, isSelected, isActive, isVisited, isComment: true);
                     return topY + NodeHeight;
 
                 case IfStatement ifs:
@@ -360,29 +409,36 @@ namespace AlgoDZ.App.Views.FlowchartEditor
                     double leftCenterX = spineX - Math.Max(DiamondWidth / 2 + 24, elseM.RightWidth + BranchHSpacing / 2);
                     double rightCenterX = spineX + Math.Max(DiamondWidth / 2 + 24, thenM.LeftWidth + BranchHSpacing / 2);
 
-                    DrawDiamond(spineX, topY, DiamondWidth, DiamondHeight, label, stmt, isSelected, isActive);
+                    DrawDiamond(spineX, topY, DiamondWidth, DiamondHeight, label, stmt, isSelected, isActive, isVisited);
 
                     double midY = topY + DiamondHeight / 2;
                     double branchTopY = topY + DiamondHeight + 16;
 
+                    var falseEnterState = GetEdgeState(FlowPathKeys.IfFalseEnter(ifs.Id));
+                    var trueEnterState = GetEdgeState(FlowPathKeys.IfTrueEnter(ifs.Id));
+                    var falseExitState = GetEdgeState(FlowPathKeys.IfFalseExit(ifs.Id));
+                    var trueExitState = GetEdgeState(FlowPathKeys.IfTrueExit(ifs.Id));
+
                     // Left (False / Else) elbow
-                    DrawLine(spineX - DiamondWidth / 2, midY, leftCenterX, midY);
-                    DrawLine(leftCenterX, midY, leftCenterX, branchTopY);
-                    DrawTinyLabel(loc["FlowFalse"], (spineX - DiamondWidth / 2 + leftCenterX) / 2 - 16, midY - 17, Color.FromRgb(183, 28, 28));
+                    DrawLine(spineX - DiamondWidth / 2, midY, leftCenterX, midY, falseEnterState);
+                    DrawLine(leftCenterX, midY, leftCenterX, branchTopY, falseEnterState);
+                    DrawTinyLabel(loc["FlowFalse"], (spineX - DiamondWidth / 2 + leftCenterX) / 2 - 16, midY - 19, Color.FromRgb(183, 28, 28), falseEnterState);
 
                     // Right (True / Then) elbow
-                    DrawLine(spineX + DiamondWidth / 2, midY, rightCenterX, midY);
-                    DrawLine(rightCenterX, midY, rightCenterX, branchTopY);
-                    DrawTinyLabel(loc["FlowTrue"], (spineX + DiamondWidth / 2 + rightCenterX) / 2 - 18, midY - 17, Color.FromRgb(27, 94, 32));
+                    DrawLine(spineX + DiamondWidth / 2, midY, rightCenterX, midY, trueEnterState);
+                    DrawLine(rightCenterX, midY, rightCenterX, branchTopY, trueEnterState);
+                    DrawTinyLabel(loc["FlowTrue"], (spineX + DiamondWidth / 2 + rightCenterX) / 2 - 18, midY - 19, Color.FromRgb(27, 94, 32), trueEnterState);
 
-                    double elseEndY = DrawList(ifs.ElseBranch, leftCenterX, branchTopY);
-                    double thenEndY = DrawList(ifs.ThenBranch, rightCenterX, branchTopY);
+                    double elseEndY = DrawList(ifs.ElseBranch, leftCenterX, branchTopY, FlowPathKeys.IfElseListKey(ifs.Id));
+                    double thenEndY = DrawList(ifs.ThenBranch, rightCenterX, branchTopY, FlowPathKeys.IfThenListKey(ifs.Id));
                     double joinY = Math.Max(thenEndY, elseEndY) + 14;
 
-                    // Extend shorter branch down to joinY
-                    DrawLine(leftCenterX, elseEndY, leftCenterX, joinY);
-                    DrawLine(rightCenterX, thenEndY, rightCenterX, joinY);
-                    DrawLine(leftCenterX, joinY, rightCenterX, joinY);
+                    // Extend shorter branch down to joinY and rejoin at spineX (split so only taken branch is colored)
+                    DrawLine(leftCenterX, elseEndY, leftCenterX, joinY, falseExitState);
+                    DrawLine(leftCenterX, joinY, spineX, joinY, falseExitState);
+
+                    DrawLine(rightCenterX, thenEndY, rightCenterX, joinY, trueExitState);
+                    DrawLine(rightCenterX, joinY, spineX, joinY, trueExitState);
 
                     return joinY;
                 }
@@ -394,26 +450,31 @@ namespace AlgoDZ.App.Views.FlowchartEditor
                     double leftExitX = spineX - Math.Max(DiamondWidth / 2 + 30, wBody.LeftWidth + 30);
                     double rightLoopX = spineX + Math.Max(DiamondWidth / 2 + 26, wBody.RightWidth + 24);
 
-                    DrawDiamond(spineX, topY, DiamondWidth, DiamondHeight, label, stmt, isSelected, isActive);
+                    DrawDiamond(spineX, topY, DiamondWidth, DiamondHeight, label, stmt, isSelected, isActive, isVisited);
 
                     double midY = topY + DiamondHeight / 2;
                     double bodyTopY = topY + DiamondHeight;
 
+                    var enterState = GetEdgeState(FlowPathKeys.LoopEnter(whiles.Id));
+                    var backState = GetEdgeState(FlowPathKeys.LoopBack(whiles.Id));
+                    var exitState = GetEdgeState(FlowPathKeys.LoopExit(whiles.Id));
+
                     // True goes down into body
-                    DrawTinyLabel(loc["FlowTrue"], spineX + 6, bodyTopY + 1, Color.FromRgb(27, 94, 32));
-                    double bodyEndY = DrawList(whiles.Body, spineX, bodyTopY + 14);
+                    DrawLine(spineX, bodyTopY, spineX, bodyTopY + 14, enterState);
+                    DrawTinyLabel(loc["FlowTrue"], spineX + 6, bodyTopY + 1, Color.FromRgb(27, 94, 32), enterState);
+                    double bodyEndY = DrawList(whiles.Body, spineX, bodyTopY + 14, FlowPathKeys.LoopBodyListKey(whiles.Id));
 
                     // Loop-back arrow from bottom of body -> RIGHT corridor -> right corner of diamond
-                    DrawLine(spineX, bodyEndY, rightLoopX, bodyEndY);
-                    DrawLine(rightLoopX, bodyEndY, rightLoopX, midY);
-                    DrawArrow(rightLoopX, midY, spineX + DiamondWidth / 2, midY);
+                    DrawLine(spineX, bodyEndY, rightLoopX, bodyEndY, backState);
+                    DrawLine(rightLoopX, bodyEndY, rightLoopX, midY, backState);
+                    DrawArrow(rightLoopX, midY, spineX + DiamondWidth / 2, midY, backState);
 
                     // False exits LEFT -> down past body -> back to spine
                     double exitY = bodyEndY + 20;
-                    DrawTinyLabel(loc["FlowFalse"], spineX - DiamondWidth / 2 - 34, midY - 17, Color.FromRgb(183, 28, 28));
-                    DrawLine(spineX - DiamondWidth / 2, midY, leftExitX, midY);
-                    DrawLine(leftExitX, midY, leftExitX, exitY);
-                    DrawLine(leftExitX, exitY, spineX, exitY);
+                    DrawTinyLabel(loc["FlowFalse"], spineX - DiamondWidth / 2 - 34, midY - 19, Color.FromRgb(183, 28, 28), exitState);
+                    DrawLine(spineX - DiamondWidth / 2, midY, leftExitX, midY, exitState);
+                    DrawLine(leftExitX, midY, leftExitX, exitY, exitState);
+                    DrawLine(leftExitX, exitY, spineX, exitY, exitState);
 
                     return exitY;
                 }
@@ -425,25 +486,30 @@ namespace AlgoDZ.App.Views.FlowchartEditor
                     double leftExitX = spineX - Math.Max(NodeWidth / 2 + 30, fBody.LeftWidth + 30);
                     double rightLoopX = spineX + Math.Max(NodeWidth / 2 + 26, fBody.RightWidth + 24);
 
-                    DrawHexagon(spineX, topY, NodeWidth + 16, NodeHeight, label, stmt, isSelected, isActive);
+                    DrawHexagon(spineX, topY, NodeWidth + 16, NodeHeight, label, stmt, isSelected, isActive, isVisited);
 
                     double midY = topY + NodeHeight / 2;
                     double bodyTopY = topY + NodeHeight;
 
-                    DrawTinyLabel(loc["FlowTrue"], spineX + 6, bodyTopY + 1, Color.FromRgb(27, 94, 32));
-                    double bodyEndY = DrawList(fors.Body, spineX, bodyTopY + 12);
+                    var enterState = GetEdgeState(FlowPathKeys.LoopEnter(fors.Id));
+                    var backState = GetEdgeState(FlowPathKeys.LoopBack(fors.Id));
+                    var exitState = GetEdgeState(FlowPathKeys.LoopExit(fors.Id));
+
+                    DrawLine(spineX, bodyTopY, spineX, bodyTopY + 12, enterState);
+                    DrawTinyLabel(loc["FlowTrue"], spineX + 6, bodyTopY + 1, Color.FromRgb(27, 94, 32), enterState);
+                    double bodyEndY = DrawList(fors.Body, spineX, bodyTopY + 12, FlowPathKeys.LoopBodyListKey(fors.Id));
 
                     // Loop-back arrow on RIGHT
-                    DrawLine(spineX, bodyEndY, rightLoopX, bodyEndY);
-                    DrawLine(rightLoopX, bodyEndY, rightLoopX, midY);
-                    DrawArrow(rightLoopX, midY, spineX + (NodeWidth + 16) / 2, midY);
+                    DrawLine(spineX, bodyEndY, rightLoopX, bodyEndY, backState);
+                    DrawLine(rightLoopX, bodyEndY, rightLoopX, midY, backState);
+                    DrawArrow(rightLoopX, midY, spineX + (NodeWidth + 16) / 2, midY, backState);
 
                     // False exit arrow on LEFT
                     double exitY = bodyEndY + 20;
-                    DrawTinyLabel(loc["FlowFalse"], spineX - (NodeWidth + 16) / 2 - 34, midY - 17, Color.FromRgb(183, 28, 28));
-                    DrawLine(spineX - (NodeWidth + 16) / 2, midY, leftExitX, midY);
-                    DrawLine(leftExitX, midY, leftExitX, exitY);
-                    DrawLine(leftExitX, exitY, spineX, exitY);
+                    DrawTinyLabel(loc["FlowFalse"], spineX - (NodeWidth + 16) / 2 - 34, midY - 19, Color.FromRgb(183, 28, 28), exitState);
+                    DrawLine(spineX - (NodeWidth + 16) / 2, midY, leftExitX, midY, exitState);
+                    DrawLine(leftExitX, midY, leftExitX, exitY, exitState);
+                    DrawLine(leftExitX, exitY, spineX, exitY, exitState);
 
                     return exitY;
                 }
@@ -452,18 +518,32 @@ namespace AlgoDZ.App.Views.FlowchartEditor
             return topY + NodeHeight;
         }
 
-        private void DrawTerminalOval(double centerX, double topY, string text)
+        private static readonly Brush ActiveFillBrush = new SolidColorBrush(Color.FromRgb(255, 241, 118));
+        private static readonly Brush ActiveStrokeBrush = new SolidColorBrush(Color.FromRgb(230, 81, 0));
+        private static readonly Brush VisitedFillBrush = new SolidColorBrush(Color.FromRgb(227, 242, 253));
+        private static readonly Brush VisitedStrokeBrush = new SolidColorBrush(Color.FromRgb(21, 101, 192));
+        private static readonly Brush CompletedEndFillBrush = new SolidColorBrush(Color.FromRgb(200, 230, 201));
+        private static readonly Brush CompletedEndStrokeBrush = new SolidColorBrush(Color.FromRgb(46, 125, 50));
+        private static readonly Brush SelectedStrokeBrush = new SolidColorBrush(Color.FromRgb(30, 90, 168));
+        private static readonly Brush LastStepEdgeBrush = new SolidColorBrush(Color.FromRgb(230, 81, 0));
+        private static readonly Brush VisitedEdgeBrush = new SolidColorBrush(Color.FromRgb(21, 101, 192));
+
+        private void DrawTerminalOval(double centerX, double topY, string text, bool isHighlighted, bool isCompletedEnd)
         {
             double w = 110;
             double h = 38;
+            Brush bg = isCompletedEnd ? CompletedEndFillBrush : (isHighlighted ? VisitedFillBrush : Brushes.White);
+            Brush stroke = isCompletedEnd ? CompletedEndStrokeBrush : (isHighlighted ? VisitedStrokeBrush : Brushes.Black);
+            double thickness = isCompletedEnd ? 2.6 : (isHighlighted ? 2.2 : 1.5);
+
             var border = new Border
             {
                 Width = w,
                 Height = h,
                 CornerRadius = new CornerRadius(19),
-                Background = Brushes.White,
-                BorderBrush = Brushes.Black,
-                BorderThickness = new Thickness(1.5),
+                Background = bg,
+                BorderBrush = stroke,
+                BorderThickness = new Thickness(thickness),
                 Child = new TextBlock
                 {
                     Text = text,
@@ -475,13 +555,36 @@ namespace AlgoDZ.App.Views.FlowchartEditor
             };
             Canvas.SetLeft(border, centerX - w / 2);
             Canvas.SetTop(border, topY);
+            Panel.SetZIndex(border, 4);
             _canvas.Children.Add(border);
         }
 
-        private void DrawRectangleNode(double centerX, double topY, double w, double h, string text, StatementNode stmt, bool selected, bool active, bool isComment)
+        private static void ResolveNodeAppearance(bool selected, bool active, bool visited, Brush defaultFill, out Brush fill, out Brush stroke, out double strokeThickness)
         {
-            Brush fill = active ? new SolidColorBrush(Color.FromRgb(255, 241, 118)) : (isComment ? new SolidColorBrush(Color.FromRgb(255, 253, 210)) : Brushes.White);
-            Brush stroke = selected ? new SolidColorBrush(Color.FromRgb(30, 90, 168)) : Brushes.Black;
+            if (active)
+            {
+                fill = ActiveFillBrush;
+                stroke = ActiveStrokeBrush;
+                strokeThickness = 2.8;
+            }
+            else if (visited)
+            {
+                fill = VisitedFillBrush;
+                stroke = selected ? SelectedStrokeBrush : VisitedStrokeBrush;
+                strokeThickness = selected ? 2.6 : 1.9;
+            }
+            else
+            {
+                fill = defaultFill;
+                stroke = selected ? SelectedStrokeBrush : Brushes.Black;
+                strokeThickness = selected ? 2.5 : 1.4;
+            }
+        }
+
+        private void DrawRectangleNode(double centerX, double topY, double w, double h, string text, StatementNode stmt, bool selected, bool active, bool visited, bool isComment)
+        {
+            Brush defaultFill = isComment ? new SolidColorBrush(Color.FromRgb(255, 253, 210)) : Brushes.White;
+            ResolveNodeAppearance(selected, active, visited, defaultFill, out var fill, out var stroke, out double thickness);
 
             var grid = new Grid { Width = w, Height = h, Cursor = Cursors.Hand };
             var rect = new Rectangle
@@ -490,7 +593,7 @@ namespace AlgoDZ.App.Views.FlowchartEditor
                 Height = h,
                 Fill = fill,
                 Stroke = stroke,
-                StrokeThickness = selected ? 2.5 : 1.4
+                StrokeThickness = thickness
             };
             if (isComment) rect.StrokeDashArray = new DoubleCollection { 4, 2 };
             grid.Children.Add(rect);
@@ -499,14 +602,14 @@ namespace AlgoDZ.App.Views.FlowchartEditor
             AttachNodeEvents(grid, stmt);
             Canvas.SetLeft(grid, centerX - w / 2);
             Canvas.SetTop(grid, topY);
+            Panel.SetZIndex(grid, 4);
             _canvas.Children.Add(grid);
         }
 
-        private void DrawParallelogram(double centerX, double topY, double w, double h, string text, StatementNode stmt, bool selected, bool active)
+        private void DrawParallelogram(double centerX, double topY, double w, double h, string text, StatementNode stmt, bool selected, bool active, bool visited)
         {
             double skew = 16;
-            Brush fill = active ? new SolidColorBrush(Color.FromRgb(255, 241, 118)) : Brushes.White;
-            Brush stroke = selected ? new SolidColorBrush(Color.FromRgb(30, 90, 168)) : Brushes.Black;
+            ResolveNodeAppearance(selected, active, visited, Brushes.White, out var fill, out var stroke, out double thickness);
 
             var grid = new Grid { Width = w, Height = h, Cursor = Cursors.Hand };
             var poly = new Polygon
@@ -520,7 +623,7 @@ namespace AlgoDZ.App.Views.FlowchartEditor
                 },
                 Fill = fill,
                 Stroke = stroke,
-                StrokeThickness = selected ? 2.5 : 1.4
+                StrokeThickness = thickness
             };
             grid.Children.Add(poly);
             grid.Children.Add(CreateNodeText(text, w - skew * 2 - 4));
@@ -528,13 +631,13 @@ namespace AlgoDZ.App.Views.FlowchartEditor
             AttachNodeEvents(grid, stmt);
             Canvas.SetLeft(grid, centerX - w / 2);
             Canvas.SetTop(grid, topY);
+            Panel.SetZIndex(grid, 4);
             _canvas.Children.Add(grid);
         }
 
-        private void DrawDiamond(double centerX, double topY, double w, double h, string text, StatementNode stmt, bool selected, bool active)
+        private void DrawDiamond(double centerX, double topY, double w, double h, string text, StatementNode stmt, bool selected, bool active, bool visited)
         {
-            Brush fill = active ? new SolidColorBrush(Color.FromRgb(255, 241, 118)) : Brushes.White;
-            Brush stroke = selected ? new SolidColorBrush(Color.FromRgb(30, 90, 168)) : Brushes.Black;
+            ResolveNodeAppearance(selected, active, visited, Brushes.White, out var fill, out var stroke, out double thickness);
 
             var grid = new Grid { Width = w, Height = h, Cursor = Cursors.Hand };
             var poly = new Polygon
@@ -548,7 +651,7 @@ namespace AlgoDZ.App.Views.FlowchartEditor
                 },
                 Fill = fill,
                 Stroke = stroke,
-                StrokeThickness = selected ? 2.5 : 1.4
+                StrokeThickness = thickness
             };
             grid.Children.Add(poly);
             grid.Children.Add(CreateNodeText(text, w * 0.62));
@@ -556,14 +659,14 @@ namespace AlgoDZ.App.Views.FlowchartEditor
             AttachNodeEvents(grid, stmt);
             Canvas.SetLeft(grid, centerX - w / 2);
             Canvas.SetTop(grid, topY);
+            Panel.SetZIndex(grid, 4);
             _canvas.Children.Add(grid);
         }
 
-        private void DrawHexagon(double centerX, double topY, double w, double h, string text, StatementNode stmt, bool selected, bool active)
+        private void DrawHexagon(double centerX, double topY, double w, double h, string text, StatementNode stmt, bool selected, bool active, bool visited)
         {
             double notch = 16;
-            Brush fill = active ? new SolidColorBrush(Color.FromRgb(255, 241, 118)) : new SolidColorBrush(Color.FromRgb(255, 248, 225));
-            Brush stroke = selected ? new SolidColorBrush(Color.FromRgb(30, 90, 168)) : Brushes.Black;
+            ResolveNodeAppearance(selected, active, visited, new SolidColorBrush(Color.FromRgb(255, 248, 225)), out var fill, out var stroke, out double thickness);
 
             var grid = new Grid { Width = w, Height = h, Cursor = Cursors.Hand };
             var poly = new Polygon
@@ -579,7 +682,7 @@ namespace AlgoDZ.App.Views.FlowchartEditor
                 },
                 Fill = fill,
                 Stroke = stroke,
-                StrokeThickness = selected ? 2.5 : 1.4
+                StrokeThickness = thickness
             };
             grid.Children.Add(poly);
             grid.Children.Add(CreateNodeText(text, w - notch * 2 - 4));
@@ -587,6 +690,7 @@ namespace AlgoDZ.App.Views.FlowchartEditor
             AttachNodeEvents(grid, stmt);
             Canvas.SetLeft(grid, centerX - w / 2);
             Canvas.SetTop(grid, topY);
+            Panel.SetZIndex(grid, 4);
             _canvas.Children.Add(grid);
         }
 
@@ -608,6 +712,32 @@ namespace AlgoDZ.App.Views.FlowchartEditor
 
         private void AttachNodeEvents(FrameworkElement el, StatementNode stmt)
         {
+            var loc = LocalizationService.Instance;
+            var menu = new ContextMenu { FlowDirection = loc.FlowDirection };
+
+            var editItem = new MenuItem { Header = loc["BtnEditStmt"] };
+            editItem.Click += (s, e) =>
+            {
+                _selectedStatementId = stmt.Id;
+                EditStatement(stmt);
+            };
+
+            var deleteItem = new MenuItem { Header = loc["BtnDeleteStmt"], Foreground = Brushes.Crimson };
+            deleteItem.Click += (s, e) =>
+            {
+                _selectedStatementId = stmt.Id;
+                DeleteSelected();
+            };
+
+            menu.Items.Add(editItem);
+            menu.Items.Add(deleteItem);
+            el.ContextMenu = menu;
+
+            el.MouseRightButtonDown += (s, e) =>
+            {
+                _selectedStatementId = stmt.Id;
+            };
+
             el.MouseLeftButtonDown += (s, e) =>
             {
                 _dragStartPoint = e.GetPosition(null);
@@ -648,9 +778,10 @@ namespace AlgoDZ.App.Views.FlowchartEditor
             };
         }
 
-        private void DrawConnectorWithDot(double x, double y1, double y2, List<StatementNode> targetList, int insertIndex)
+        private void DrawConnectorWithDot(double x, double y1, double y2, List<StatementNode> targetList, int insertIndex, string edgeKey)
         {
-            DrawArrow(x, y1, x, y2);
+            var edgeState = GetEdgeState(edgeKey);
+            DrawArrow(x, y1, x, y2, edgeState);
 
             // LARP-style circular insertion dot in the middle of the connector
             double midY = (y1 + y2) / 2;
@@ -665,13 +796,18 @@ namespace AlgoDZ.App.Views.FlowchartEditor
                 Cursor = Cursors.Hand
             };
 
+            Brush defaultDotFill = edgeState == EdgeVisualState.LastStep
+                ? LastStepEdgeBrush
+                : (edgeState == EdgeVisualState.Visited ? VisitedEdgeBrush : new SolidColorBrush(Color.FromRgb(110, 118, 112)));
+            Brush defaultDotStroke = edgeState == EdgeVisualState.Default ? Brushes.Black : Brushes.White;
+
             var circle = new Ellipse
             {
-                Width = 9,
-                Height = 9,
-                Fill = new SolidColorBrush(Color.FromRgb(110, 118, 112)),
-                Stroke = Brushes.Black,
-                StrokeThickness = 1
+                Width = edgeState == EdgeVisualState.Default ? 9 : 10,
+                Height = edgeState == EdgeVisualState.Default ? 9 : 10,
+                Fill = defaultDotFill,
+                Stroke = defaultDotStroke,
+                StrokeThickness = edgeState == EdgeVisualState.Default ? 1 : 1.3
             };
             dotContainer.Children.Add(circle);
 
@@ -692,16 +828,16 @@ namespace AlgoDZ.App.Views.FlowchartEditor
 
             dotContainer.DragLeave += (s, e) =>
             {
-                circle.Width = 9;
-                circle.Height = 9;
-                circle.Fill = new SolidColorBrush(Color.FromRgb(110, 118, 112));
+                circle.Width = edgeState == EdgeVisualState.Default ? 9 : 10;
+                circle.Height = edgeState == EdgeVisualState.Default ? 9 : 10;
+                circle.Fill = defaultDotFill;
             };
 
             dotContainer.Drop += (s, e) =>
             {
-                circle.Width = 9;
-                circle.Height = 9;
-                circle.Fill = new SolidColorBrush(Color.FromRgb(110, 118, 112));
+                circle.Width = edgeState == EdgeVisualState.Default ? 9 : 10;
+                circle.Height = edgeState == EdgeVisualState.Default ? 9 : 10;
+                circle.Fill = defaultDotFill;
 
                 if (e.Data.GetDataPresent(TextualEditorControl.DragNewStatementFormat))
                 {
@@ -731,50 +867,110 @@ namespace AlgoDZ.App.Views.FlowchartEditor
 
             Canvas.SetLeft(dotContainer, x - hitSize / 2);
             Canvas.SetTop(dotContainer, midY - hitSize / 2);
+            Panel.SetZIndex(dotContainer, 5);
             _canvas.Children.Add(dotContainer);
         }
 
-        private void DrawLine(double x1, double y1, double x2, double y2)
+        private static Brush GetEdgeBrush(EdgeVisualState state)
         {
-            _canvas.Children.Add(new Line
+            switch (state)
+            {
+                case EdgeVisualState.LastStep: return LastStepEdgeBrush;
+                case EdgeVisualState.Visited: return VisitedEdgeBrush;
+                default: return Brushes.Black;
+            }
+        }
+
+        private static double GetEdgeThickness(EdgeVisualState state)
+        {
+            switch (state)
+            {
+                case EdgeVisualState.LastStep: return 3.2;
+                case EdgeVisualState.Visited: return 2.5;
+                default: return 1.3;
+            }
+        }
+
+        private void DrawLine(double x1, double y1, double x2, double y2, EdgeVisualState state = EdgeVisualState.Default)
+        {
+            var line = new Line
             {
                 X1 = x1,
                 Y1 = y1,
                 X2 = x2,
                 Y2 = y2,
-                Stroke = Brushes.Black,
-                StrokeThickness = 1.3
-            });
+                Stroke = GetEdgeBrush(state),
+                StrokeThickness = GetEdgeThickness(state),
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            };
+            if (state != EdgeVisualState.Default)
+            {
+                Panel.SetZIndex(line, state == EdgeVisualState.LastStep ? 3 : 2);
+            }
+            _canvas.Children.Add(line);
         }
 
-        private void DrawArrow(double x1, double y1, double x2, double y2)
+        private void DrawArrow(double x1, double y1, double x2, double y2, EdgeVisualState state = EdgeVisualState.Default)
         {
-            DrawLine(x1, y1, x2, y2);
+            DrawLine(x1, y1, x2, y2, state);
             double angle = Math.Atan2(y2 - y1, x2 - x1);
-            double headLen = 7;
+            double headLen = state == EdgeVisualState.LastStep ? 9.5 : (state == EdgeVisualState.Visited ? 8.5 : 7);
             var p1 = new Point(x2, y2);
             var p2 = new Point(x2 - headLen * Math.Cos(angle - Math.PI / 6), y2 - headLen * Math.Sin(angle - Math.PI / 6));
             var p3 = new Point(x2 - headLen * Math.Cos(angle + Math.PI / 6), y2 - headLen * Math.Sin(angle + Math.PI / 6));
 
-            _canvas.Children.Add(new Polygon
+            var poly = new Polygon
             {
                 Points = new PointCollection { p1, p2, p3 },
-                Fill = Brushes.Black
-            });
+                Fill = GetEdgeBrush(state)
+            };
+            if (state != EdgeVisualState.Default)
+            {
+                Panel.SetZIndex(poly, state == EdgeVisualState.LastStep ? 3 : 2);
+            }
+            _canvas.Children.Add(poly);
         }
 
-        private void DrawTinyLabel(string text, double x, double y, Color color)
+        private void DrawTinyLabel(string text, double x, double y, Color color, EdgeVisualState state = EdgeVisualState.Default)
         {
             var tb = new TextBlock
             {
                 Text = text,
                 FontSize = 11,
                 FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(color)
+                FlowDirection = LocalizationService.Instance.FlowDirection,
+                Foreground = state == EdgeVisualState.LastStep
+                    ? Brushes.White
+                    : new SolidColorBrush(color)
             };
-            Canvas.SetLeft(tb, x);
-            Canvas.SetTop(tb, y);
-            _canvas.Children.Add(tb);
+
+            if (state != EdgeVisualState.Default)
+            {
+                var badge = new Border
+                {
+                    Background = state == EdgeVisualState.LastStep
+                        ? LastStepEdgeBrush
+                        : new SolidColorBrush(Color.FromRgb(227, 242, 253)),
+                    BorderBrush = state == EdgeVisualState.LastStep
+                        ? LastStepEdgeBrush
+                        : VisitedEdgeBrush,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(4, 0, 4, 1),
+                    Child = tb
+                };
+                Panel.SetZIndex(badge, 4);
+                Canvas.SetLeft(badge, x - 3);
+                Canvas.SetTop(badge, y - 1);
+                _canvas.Children.Add(badge);
+            }
+            else
+            {
+                Canvas.SetLeft(tb, x);
+                Canvas.SetTop(tb, y);
+                _canvas.Children.Add(tb);
+            }
         }
 
         private IEnumerable<string> GetSuggestedVariables()

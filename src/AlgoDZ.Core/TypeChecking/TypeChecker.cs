@@ -4,6 +4,7 @@ using System.Linq;
 using AlgoDZ.Core.Ast;
 using AlgoDZ.Core.Diagnostics;
 using AlgoDZ.Core.Expressions;
+using AlgoDZ.Core.Syntax;
 
 namespace AlgoDZ.Core.TypeChecking
 {
@@ -18,12 +19,28 @@ namespace AlgoDZ.Core.TypeChecking
             var symbolTypes = new Dictionary<string, DataType>(StringComparer.OrdinalIgnoreCase);
             var constantNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+            // Check algorithm name
+            if (!string.IsNullOrWhiteSpace(doc.Name))
+            {
+                var algoNameCheck = IdentifierValidator.Validate(doc.Name);
+                if (!algoNameCheck.IsValid)
+                {
+                    diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "TC_INVALID_NAME", algoNameCheck.MessageKey, algoNameCheck.FallbackMessage, null, null, algoNameCheck.Args));
+                }
+            }
+
             // Check constants
             foreach (var c in doc.Constants)
             {
                 if (string.IsNullOrWhiteSpace(c.Name))
                 {
                     diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "TC_EMPTY_NAME", "ERR_EMPTY_CONST_NAME", "Constant name cannot be empty."));
+                    continue;
+                }
+                var constNameCheck = IdentifierValidator.Validate(c.Name);
+                if (!constNameCheck.IsValid)
+                {
+                    diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "TC_INVALID_NAME", constNameCheck.MessageKey, constNameCheck.FallbackMessage, null, null, constNameCheck.Args));
                     continue;
                 }
                 if (symbolTypes.ContainsKey(c.Name))
@@ -54,6 +71,12 @@ namespace AlgoDZ.Core.TypeChecking
                 if (string.IsNullOrWhiteSpace(v.Name))
                 {
                     diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "TC_EMPTY_NAME", "ERR_EMPTY_VAR_NAME", "Variable name cannot be empty."));
+                    continue;
+                }
+                var varNameCheck = IdentifierValidator.Validate(v.Name);
+                if (!varNameCheck.IsValid)
+                {
+                    diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "TC_INVALID_NAME", varNameCheck.MessageKey, varNameCheck.FallbackMessage, null, null, varNameCheck.Args));
                     continue;
                 }
                 if (symbolTypes.ContainsKey(v.Name))
@@ -94,6 +117,11 @@ namespace AlgoDZ.Core.TypeChecking
                         {
                             diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "TC_READ_EMPTY", "ERR_READ_EMPTY", "Read statement requires a variable name.", r.Id));
                         }
+                        else if (!IdentifierValidator.Validate(r.VariableName).IsValid)
+                        {
+                            var idCheck = IdentifierValidator.Validate(r.VariableName);
+                            diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "TC_INVALID_NAME", idCheck.MessageKey, idCheck.FallbackMessage, r.Id, null, idCheck.Args));
+                        }
                         else if (constantNames.Contains(r.VariableName))
                         {
                             diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "TC_MODIFY_CONST", "ERR_MODIFY_CONST", $"Cannot modify constant '{r.VariableName}'.", r.Id, null, r.VariableName));
@@ -129,6 +157,12 @@ namespace AlgoDZ.Core.TypeChecking
                         if (string.IsNullOrWhiteSpace(a.VariableName))
                         {
                             diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "TC_ASSIGN_EMPTY", "ERR_ASSIGN_EMPTY", "Assignment requires a target variable.", a.Id));
+                            break;
+                        }
+                        var assignIdCheck = IdentifierValidator.Validate(a.VariableName);
+                        if (!assignIdCheck.IsValid)
+                        {
+                            diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "TC_INVALID_NAME", assignIdCheck.MessageKey, assignIdCheck.FallbackMessage, a.Id, null, assignIdCheck.Args));
                             break;
                         }
                         if (constantNames.Contains(a.VariableName))
@@ -196,6 +230,11 @@ namespace AlgoDZ.Core.TypeChecking
                         if (string.IsNullOrWhiteSpace(fors.VariableName))
                         {
                             diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "TC_FOR_VAR", "ERR_FOR_VAR_EMPTY", "For loop requires a counter variable.", fors.Id));
+                        }
+                        else if (!IdentifierValidator.Validate(fors.VariableName).IsValid)
+                        {
+                            var forIdCheck = IdentifierValidator.Validate(fors.VariableName);
+                            diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "TC_INVALID_NAME", forIdCheck.MessageKey, forIdCheck.FallbackMessage, fors.Id, null, forIdCheck.Args));
                         }
                         else if (constantNames.Contains(fors.VariableName))
                         {

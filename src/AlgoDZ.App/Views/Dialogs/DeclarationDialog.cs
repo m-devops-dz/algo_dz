@@ -113,9 +113,13 @@ namespace AlgoDZ.App.Views.Dialogs
             };
             okBtn.Click += (s, e) =>
             {
-                if (string.IsNullOrWhiteSpace(_nameBox.Text))
+                var validation = IdentifierValidator.Validate(_nameBox.Text);
+                if (!validation.IsValid)
                 {
-                    MessageBox.Show(this, loc["LblVarName"], Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    string msg = loc.FormatMessage(validation.MessageKey, validation.FallbackMessage, validation.Args);
+                    MessageBox.Show(this, msg, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    _nameBox.Focus();
+                    _nameBox.SelectAll();
                     return;
                 }
                 DialogResult = true;

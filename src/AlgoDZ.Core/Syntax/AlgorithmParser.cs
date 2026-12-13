@@ -17,8 +17,8 @@ namespace AlgoDZ.Core.Syntax
 
     public static class AlgorithmParser
     {
-        private static readonly Regex HeaderRegex = new Regex(@"^(?:algorithm|algorithme)\s+([\p{L}_][\p{L}\p{Nd}_]*)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex ConstRegex = new Regex(@"^const\s+([\p{L}_][\p{L}\p{Nd}_]*)\s*(?::\s*([\p{L}]+)\s*)?(?:=|:=|←)\s*(.+?)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex HeaderRegex = new Regex(@"^(?:algorithm|algorithme)\s+(.+?)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex ConstRegex = new Regex(@"^const\s+([^\s:=←]+)\s*(?::\s*([\p{L}]+)\s*)?(?:=|:=|←)\s*(.+?)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex VarRegex = new Regex(@"^(?:var|variables?)\s+(.+?)\s*:\s*([\p{L}\s]+?)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex BareVarDeclRegex = new Regex(@"^([\p{L}_][\p{L}\p{Nd}_]*(?:\s*,\s*[\p{L}_][\p{L}\p{Nd}_]*)*)\s*:\s*([\p{L}\s]+?)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex ReadRegex = new Regex(@"^(?:read|lire)\s*\(\s*([\p{L}_][\p{L}\p{Nd}_]*)\s*\)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -61,7 +61,16 @@ namespace AlgoDZ.Core.Syntax
                 var headerMatch = HeaderRegex.Match(line);
                 if (headerMatch.Success)
                 {
-                    result.Document.Name = headerMatch.Groups[1].Value;
+                    string algoName = headerMatch.Groups[1].Value.Trim();
+                    var algoIdCheck = IdentifierValidator.Validate(algoName);
+                    if (!algoIdCheck.IsValid)
+                    {
+                        result.Diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "PARSE_INVALID_NAME", algoIdCheck.MessageKey, algoIdCheck.FallbackMessage, null, lineNum, algoIdCheck.Args));
+                    }
+                    else
+                    {
+                        result.Document.Name = algoName;
+                    }
                     idx++;
                 }
                 break;
@@ -96,7 +105,14 @@ namespace AlgoDZ.Core.Syntax
                 var constMatch = ConstRegex.Match(line);
                 if (constMatch.Success)
                 {
-                    string cName = constMatch.Groups[1].Value;
+                    string cName = constMatch.Groups[1].Value.Trim();
+                    var constIdCheck = IdentifierValidator.Validate(cName);
+                    if (!constIdCheck.IsValid)
+                    {
+                        result.Diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "PARSE_INVALID_NAME", constIdCheck.MessageKey, constIdCheck.FallbackMessage, null, lineNum, constIdCheck.Args));
+                        idx++;
+                        continue;
+                    }
                     string explicitType = constMatch.Groups[2].Value;
                     string rawVal = constMatch.Groups[3].Value.Trim();
                     DataType cType = DataType.Real;
@@ -146,6 +162,12 @@ namespace AlgoDZ.Core.Syntax
                         var names = namesPart.Split(',').Select(s => s.Trim()).Where(s => !string.IsNullOrEmpty(s));
                         foreach (var n in names)
                         {
+                            var varIdCheck = IdentifierValidator.Validate(n);
+                            if (!varIdCheck.IsValid)
+                            {
+                                result.Diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "PARSE_INVALID_NAME", varIdCheck.MessageKey, varIdCheck.FallbackMessage, null, lineNum, varIdCheck.Args));
+                                continue;
+                            }
                             result.Document.Variables.Add(new VariableDeclaration { Name = n, Type = vType });
                         }
                     }
@@ -247,7 +269,16 @@ namespace AlgoDZ.Core.Syntax
                 var readMatch = ReadRegex.Match(line);
                 if (readMatch.Success)
                 {
-                    target.Add(new ReadStatement { VariableName = readMatch.Groups[1].Value.Trim() });
+                    string readVar = readMatch.Groups[1].Value.Trim();
+                    var readIdCheck = IdentifierValidator.Validate(readVar);
+                    if (!readIdCheck.IsValid)
+                    {
+                        diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "PARSE_INVALID_NAME", readIdCheck.MessageKey, readIdCheck.FallbackMessage, null, lineNum, readIdCheck.Args));
+                    }
+                    else
+                    {
+                        target.Add(new ReadStatement { VariableName = readVar });
+                    }
                     idx++;
                     continue;
                 }
@@ -286,9 +317,15 @@ namespace AlgoDZ.Core.Syntax
                 var forMatch = ForRegex.Match(line);
                 if (forMatch.Success)
                 {
+                    string forVar = forMatch.Groups[1].Value.Trim();
+                    var forIdCheck = IdentifierValidator.Validate(forVar);
+                    if (!forIdCheck.IsValid)
+                    {
+                        diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "PARSE_INVALID_NAME", forIdCheck.MessageKey, forIdCheck.FallbackMessage, null, lineNum, forIdCheck.Args));
+                    }
                     var forStmt = new ForStatement
                     {
-                        VariableName = forMatch.Groups[1].Value.Trim(),
+                        VariableName = forVar,
                         StartExpression = forMatch.Groups[2].Value.Trim(),
                         EndExpression = forMatch.Groups[3].Value.Trim(),
                         StepExpression = forMatch.Groups[4].Success ? forMatch.Groups[4].Value.Trim() : string.Empty
@@ -322,11 +359,20 @@ namespace AlgoDZ.Core.Syntax
                 var assignMatch = AssignRegex.Match(line);
                 if (assignMatch.Success)
                 {
-                    target.Add(new AssignStatement
+                    string assignVar = assignMatch.Groups[1].Value.Trim();
+                    var assignIdCheck = IdentifierValidator.Validate(assignVar);
+                    if (!assignIdCheck.IsValid)
                     {
-                        VariableName = assignMatch.Groups[1].Value.Trim(),
-                        Expression = assignMatch.Groups[2].Value.Trim()
-                    });
+                        diagnostics.Add(new DiagnosticMessage(DiagnosticSeverity.Error, "PARSE_INVALID_NAME", assignIdCheck.MessageKey, assignIdCheck.FallbackMessage, null, lineNum, assignIdCheck.Args));
+                    }
+                    else
+                    {
+                        target.Add(new AssignStatement
+                        {
+                            VariableName = assignVar,
+                            Expression = assignMatch.Groups[2].Value.Trim()
+                        });
+                    }
                     idx++;
                     continue;
                 }

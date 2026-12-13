@@ -56,23 +56,28 @@ namespace AlgoDZ.App.Localization
             return key;
         }
 
+        public string FormatMessage(string key, string fallback, params object[] args)
+        {
+            if (!string.IsNullOrEmpty(key) && Strings.ContainsKey(key))
+            {
+                string template = Get(key);
+                try
+                {
+                    return string.Format(template, args ?? Array.Empty<object>());
+                }
+                catch
+                {
+                    return template;
+                }
+            }
+            return fallback ?? key ?? string.Empty;
+        }
+
         public string FormatDiagnostic(DiagnosticMessage d)
         {
             if (d == null) return string.Empty;
             string prefix = d.LineNumber.HasValue ? $"[L{d.LineNumber.Value}] " : "";
-            if (!string.IsNullOrEmpty(d.MessageKey) && Strings.ContainsKey(d.MessageKey))
-            {
-                string template = Get(d.MessageKey);
-                try
-                {
-                    return prefix + string.Format(template, d.Args ?? Array.Empty<object>());
-                }
-                catch
-                {
-                    return prefix + template;
-                }
-            }
-            return prefix + d.FallbackMessage;
+            return prefix + FormatMessage(d.MessageKey, d.FallbackMessage, d.Args);
         }
 
         private sealed class Entry
@@ -155,10 +160,14 @@ namespace AlgoDZ.App.Localization
 
             // Execution Panel
             ["ConsoleHeader"] = new Entry("شاشة التنفيذ (Console)", "Console d'exécution", "Execution Console"),
+            ["ConsoleErrorPrefix"] = new Entry("خطأ: ", "ERREUR : ", "ERROR: "),
             ["WatchHeader"] = new Entry("جدول تتبع المتغيرات", "Table de trace / Variables", "Variables Watch / Trace"),
+            ["TabWatchVars"] = new Entry("المتغيرات", "Variables", "Variables"),
+            ["TabTraceLog"] = new Entry("التتبع", "Trace", "Trace"),
             ["DiagnosticsHeader"] = new Entry("الأخطاء والتحذيرات", "Erreurs et Avertissements", "Errors & Warnings"),
             ["BtnSendInput"] = new Entry("إدخال", "Valider", "Enter"),
             ["PromptEnterValue"] = new Entry("أدخل قيمة المتغير {0} ({1}):", "Entrer la valeur de {0} ({1}) :", "Enter value for {0} ({1}):"),
+            ["PromptEnterValueNoType"] = new Entry("أدخل قيمة المتغير {0}:", "Entrer la valeur de {0} :", "Enter value for {0}:"),
             ["MsgExecStarted"] = new Entry("*** بدأ تنفيذ الخوارزمية ***", "*** Algorithme lancé ***", "*** Algorithm started ***"),
             ["MsgExecFinished"] = new Entry("*** انتهى التنفيذ بنجاح ***", "*** Algorithme terminé ***", "*** Algorithm finished ***"),
             ["MsgExecStopped"] = new Entry("*** تم إيقاف التنفيذ ***", "*** Exécution arrêtée ***", "*** Execution stopped ***"),
@@ -170,6 +179,10 @@ namespace AlgoDZ.App.Localization
             ["BtnInsertVar"] = new Entry("إدراج متغير", "Insérer variable", "Insert Variable"),
             ["BtnAddText"] = new Entry("+ إضافة نص", "+ Ajouter texte", "+ Add Text"),
             ["BtnAddExpr"] = new Entry("+ إضافة متغير/تعبير", "+ Ajouter var/calcul", "+ Add Var/Expr"),
+            ["BtnRemoveItem"] = new Entry("حذف المحدد", "Supprimer", "Remove"),
+            ["MenuChangeType"] = new Entry("تغيير النوع إلى", "Changer le type en", "Change type to"),
+            ["MenuEditVar"] = new Entry("تعديل {0}", "Modifier {0}", "Edit {0}"),
+            ["MenuDeleteVar"] = new Entry("حذف {0}", "Supprimer {0}", "Delete {0}"),
             ["LblVarName"] = new Entry("اسم المتغير:", "Nom de la variable :", "Variable Name:"),
             ["LblConstName"] = new Entry("اسم الثابت:", "Nom de la constante :", "Constant Name:"),
             ["LblVarType"] = new Entry("النوع:", "Type :", "Data Type:"),
@@ -190,7 +203,7 @@ namespace AlgoDZ.App.Localization
             ["FlowEnd"] = new Entry("END / نهاية", "FIN", "END"),
             ["FlowTrue"] = new Entry("صحيح (T)", "Vrai", "True"),
             ["FlowFalse"] = new Entry("خطأ (F)", "Faux", "False"),
-            ["FlowHint"] = new Entry("اسحب شكلاً من اللوحة اليسرى وأفلته فوق أي نقطة دائرية في المخطط، أو انقر مرتين على أي شكل لتعديله.", "Glissez un modèle sur un point du diagramme, ou double-cliquez sur un bloc pour le modifier.", "Drag a template onto any circular dot, or double-click a block to edit it."),
+            ["FlowHint"] = new Entry("اسحب شكلاً من لوحة القوالب وأفلته فوق أي نقطة دائرية في المخطط، أو انقر مرتين على أي شكل لتعديله.", "Glissez un modèle sur un point du diagramme, ou double-cliquez sur un bloc pour le modifier.", "Drag a template onto any circular dot, or double-click a block to edit it."),
 
             // Localized Diagnostics
             ["ERR_UNDECLARED_VAR"] = new Entry("المتغير '{0}' غير مصرّح به.", "La variable '{0}' n'est pas déclarée.", "Variable '{0}' is not declared."),
@@ -206,7 +219,12 @@ namespace AlgoDZ.App.Localization
             ["ERR_NOT_NUMERIC"] = new Entry("التعبير يجب أن يكون عددياً.", "L'expression doit être numérique.", "Expression must be numeric."),
             ["ERR_NOT_BOOLEAN"] = new Entry("التعبير يجب أن يكون منطقياً.", "L'expression doit être booléenne.", "Expression must be boolean."),
             ["ERR_EMPTY_EXPR"] = new Entry("التعبير فارغ.", "L'expression est vide.", "Expression is empty."),
-            ["ERR_FOR_ZERO_STEP"] = new Entry("خطوة الحلقة For لا يمكن أن تساوي الصفر.", "Le pas de la boucle Pour ne peut pas être zéro.", "For loop step cannot be zero.")
+            ["ERR_FOR_ZERO_STEP"] = new Entry("خطوة الحلقة For لا يمكن أن تساوي الصفر.", "Le pas de la boucle Pour ne peut pas être zéro.", "For loop step cannot be zero."),
+            ["ERR_ID_EMPTY"] = new Entry("اسم المعرّف لا يمكن أن يكون فارغاً.", "Le nom de l'identificateur ne peut pas être vide.", "Identifier name cannot be empty."),
+            ["ERR_ID_SPACE"] = new Entry("اسم المعرّف '{0}' غير صالح: لا يمكن للاسم أن يحتوي على فراغ (مسافة).", "Identificateur '{0}' invalide : les espaces ne sont pas autorisés.", "Invalid identifier '{0}': spaces are not allowed."),
+            ["ERR_ID_START_LETTER"] = new Entry("اسم المعرّف '{0}' غير صالح: يجب أن تبدأ التسمية بحرف (A-Z أو a-z).", "Identificateur '{0}' invalide : le nom doit commencer par une lettre (A-Z ou a-z).", "Invalid identifier '{0}': must start with a letter (A-Z or a-z)."),
+            ["ERR_ID_INVALID_CHARS"] = new Entry("اسم المعرّف '{0}' غير صالح: يُسمح فقط بالحروف (A-Z، a-z)، الأرقام (0-9) والرمز (_) فقط.", "Identificateur '{0}' invalide : seuls les lettres (A-Z, a-z), chiffres (0-9) et '_' sont autorisés.", "Invalid identifier '{0}': only letters (A-Z, a-z), digits (0-9), and '_' are allowed."),
+            ["ERR_ID_RESERVED_KEYWORD"] = new Entry("اسم المعرّف '{0}' غير صالح: لا يمكن استعمال كلمة محجوزة كاسم معرّف.", "Identificateur '{0}' invalide : impossible d'utiliser un mot réservé.", "Invalid identifier '{0}': reserved keywords cannot be used as names.")
         };
     }
 }

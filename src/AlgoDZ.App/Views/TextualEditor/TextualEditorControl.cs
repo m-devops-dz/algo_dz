@@ -89,9 +89,22 @@ namespace AlgoDZ.App.Views.TextualEditor
             };
             _algoNameBox.TextChanged += (s, e) =>
             {
-                if (_document != null && _document.Name != _algoNameBox.Text.Trim())
+                string trimmed = _algoNameBox.Text.Trim();
+                var validation = IdentifierValidator.Validate(trimmed);
+                if (!validation.IsValid)
                 {
-                    _document.Name = string.IsNullOrWhiteSpace(_algoNameBox.Text) ? "test1" : _algoNameBox.Text.Trim();
+                    _algoNameBox.BorderBrush = Brushes.Crimson;
+                    _algoNameBox.ToolTip = LocalizationService.Instance.FormatMessage(validation.MessageKey, validation.FallbackMessage, validation.Args);
+                }
+                else
+                {
+                    _algoNameBox.ClearValue(Border.BorderBrushProperty);
+                    _algoNameBox.ToolTip = null;
+                }
+
+                if (_document != null && _document.Name != trimmed)
+                {
+                    _document.Name = string.IsNullOrWhiteSpace(trimmed) ? "test1" : trimmed;
                     RefreshCodeDisplay();
                     DocumentChanged?.Invoke();
                 }
@@ -438,24 +451,48 @@ namespace AlgoDZ.App.Views.TextualEditor
             AddStaticLine(0, $"{kw.Algorithm} {_document.Name}", Color.FromRgb(13, 71, 161), bold: true);
 
             // Constants
-            foreach (var c in _document.Constants)
+            foreach (var c in _document.Constants.ToList())
             {
-                AddStaticLine(1, $"{kw.Const} {c.Name} = {c.RawValue};", Color.FromRgb(106, 27, 154));
+                AddInteractiveDeclLine(
+                    1,
+                    $"{kw.Const} {c.Name} = {c.RawValue};",
+                    Color.FromRgb(106, 27, 154),
+                    ref lineNumber,
+                    onClick: () => EditConstant(c),
+                    contextMenu: BuildConstContextMenu(c));
             }
 
-            // Grouped variables
-            var varGroups = new List<(DataType Type, List<string> Names)>();
+            // Grouped variables (clickable to change type or edit)
+            var varGroups = new List<(DataType Type, List<VariableDeclaration> Vars)>();
             foreach (var v in _document.Variables)
             {
                 if (string.IsNullOrWhiteSpace(v.Name)) continue;
                 if (varGroups.Count > 0 && varGroups[varGroups.Count - 1].Type == v.Type)
-                    varGroups[varGroups.Count - 1].Names.Add(v.Name);
+                    varGroups[varGroups.Count - 1].Vars.Add(v);
                 else
-                    varGroups.Add((v.Type, new List<string> { v.Name }));
+                    varGroups.Add((v.Type, new List<VariableDeclaration> { v }));
             }
             foreach (var g in varGroups)
             {
-                AddStaticLine(1, $"{kw.Var} {string.Join(", ", g.Names)}: {kw.FormatType(g.Type)};", Color.FromRgb(0, 105, 92));
+                var groupVars = g.Vars;
+                var menu = BuildVarGroupContextMenu(groupVars, g.Type, kw);
+                AddInteractiveDeclLine(
+                    1,
+                    $"{kw.Var} {string.Join(", ", groupVars.Select(v => v.Name))}: {kw.FormatType(g.Type)};",
+                    Color.FromRgb(0, 105, 92),
+                    ref lineNumber,
+                    onClick: () =>
+                    {
+                        if (groupVars.Count == 1)
+                        {
+                            EditVariable(groupVars[0]);
+                        }
+                        else
+                        {
+                            menu.IsOpen = true;
+                        }
+                    },
+                    contextMenu: menu);
             }
 
             // start
@@ -466,6 +503,145 @@ namespace AlgoDZ.App.Views.TextualEditor
 
             // end
             AddStaticLine(0, kw.End, Color.FromRgb(183, 28, 28), bold: true);
+        }
+
+        private void AddInteractiveDeclLine(int indent, string text, Color fg, ref int lineNumber, Action onClick, ContextMenu contextMenu)
+        {
+            var border = new Border
+            {
+                Background = Brushes.Transparent,
+                CornerRadius = new CornerRadius(3),
+                Cursor = Cursors.Hand,
+                Margin = new Thickness(0, 1, 0, 1),
+                ContextMenu = contextMenu
+            };
+
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var ln = new TextBlock
+            {
+                Text = (lineNumber++).ToString(),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 12,
+                Foreground = Brushes.Gray,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 2, 8, 2)
+            };
+            Grid.SetColumn(ln, 0);
+            row.Children.Add(ln);
+
+            var tb = new TextBlock
+            {
+                Text = new string(' ', indent * 4) + text,
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 14,
+                Foreground = new SolidColorBrush(fg),
+                Margin = new Thickness(2, 2, 6, 2)
+            };
+            Grid.SetColumn(tb, 1);
+            row.Children.Add(tb);
+
+            border.Child = row;
+            border.MouseEnter += (s, e) => border.Background = new SolidColorBrush(Color.FromRgb(236, 245, 255));
+            border.MouseLeave += (s, e) => border.Background = Brushes.Transparent;
+            border.MouseLeftButtonUp += (s, e) =>
+            {
+                onClick?.Invoke();
+                e.Handled = true;
+            };
+
+            _codeLinesPanel.Children.Add(border);
+        }
+
+        private ContextMenu BuildVarGroupContextMenu(List<VariableDeclaration> groupVars, DataType currentType, KeywordSet kw)
+        {
+            var loc = LocalizationService.Instance;
+            var menu = new ContextMenu { FlowDirection = loc.FlowDirection };
+
+            var types = new[]
+            {
+                (DataType.Integer, kw.TypeInteger),
+                (DataType.Real, kw.TypeReal),
+                (DataType.String, kw.TypeString),
+                (DataType.Char, kw.TypeChar),
+                (DataType.Boolean, kw.TypeBoolean)
+            };
+
+            var changeTypeHeader = new MenuItem { Header = loc["MenuChangeType"], IsEnabled = false, FontWeight = FontWeights.SemiBold };
+            menu.Items.Add(changeTypeHeader);
+
+            foreach (var (dt, label) in types)
+            {
+                var item = new MenuItem
+                {
+                    Header = label,
+                    IsCheckable = true,
+                    IsChecked = dt == currentType
+                };
+                item.Click += (s, e) =>
+                {
+                    foreach (var v in groupVars) v.Type = dt;
+                    RefreshAll();
+                    DocumentChanged?.Invoke();
+                };
+                menu.Items.Add(item);
+            }
+
+            menu.Items.Add(new Separator());
+
+            foreach (var v in groupVars)
+            {
+                var editItem = new MenuItem { Header = string.Format(loc["MenuEditVar"], v.Name) };
+                editItem.Click += (s, e) => EditVariable(v);
+                menu.Items.Add(editItem);
+            }
+
+            menu.Items.Add(new Separator());
+
+            foreach (var v in groupVars)
+            {
+                var delItem = new MenuItem
+                {
+                    Header = string.Format(loc["MenuDeleteVar"], v.Name),
+                    Foreground = Brushes.Crimson
+                };
+                delItem.Click += (s, e) =>
+                {
+                    _document.Variables.Remove(v);
+                    RefreshAll();
+                    DocumentChanged?.Invoke();
+                };
+                menu.Items.Add(delItem);
+            }
+
+            return menu;
+        }
+
+        private ContextMenu BuildConstContextMenu(ConstantDeclaration c)
+        {
+            var loc = LocalizationService.Instance;
+            var menu = new ContextMenu { FlowDirection = loc.FlowDirection };
+
+            var editItem = new MenuItem { Header = string.Format(loc["MenuEditVar"], c.Name) };
+            editItem.Click += (s, e) => EditConstant(c);
+            menu.Items.Add(editItem);
+
+            var delItem = new MenuItem
+            {
+                Header = string.Format(loc["MenuDeleteVar"], c.Name),
+                Foreground = Brushes.Crimson
+            };
+            delItem.Click += (s, e) =>
+            {
+                _document.Constants.Remove(c);
+                RefreshAll();
+                DocumentChanged?.Invoke();
+            };
+            menu.Items.Add(delItem);
+
+            return menu;
         }
 
         private void RenderStatementList(List<StatementNode> list, int indent, ref int lineNumber, KeywordSet kw)
@@ -602,6 +778,29 @@ namespace AlgoDZ.App.Views.TextualEditor
             row.Children.Add(tb);
 
             border.Child = row;
+
+            var loc = LocalizationService.Instance;
+            var stmtMenu = new ContextMenu { FlowDirection = loc.FlowDirection };
+            var editMenuItem = new MenuItem { Header = loc["BtnEditStmt"] };
+            editMenuItem.Click += (s, e) =>
+            {
+                _selectedStatementId = stmt.Id;
+                EditStatement(stmt);
+            };
+            var deleteMenuItem = new MenuItem { Header = loc["BtnDeleteStmt"], Foreground = Brushes.Crimson };
+            deleteMenuItem.Click += (s, e) =>
+            {
+                _selectedStatementId = stmt.Id;
+                DeleteSelectedStatement();
+            };
+            stmtMenu.Items.Add(editMenuItem);
+            stmtMenu.Items.Add(deleteMenuItem);
+            border.ContextMenu = stmtMenu;
+
+            border.MouseRightButtonDown += (s, e) =>
+            {
+                _selectedStatementId = stmt.Id;
+            };
 
             border.MouseLeftButtonDown += (s, e) =>
             {

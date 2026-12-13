@@ -93,6 +93,8 @@ namespace AlgoDZ.App.Views
             LblAssignOp.Text = loc["LblAssignOp"];
             LblConsoleHeader.Text = loc["ConsoleHeader"];
             LblWatchHeader.Text = loc["WatchHeader"];
+            TabWatchVars.Header = loc["TabWatchVars"];
+            TabTraceLog.Header = loc["TabTraceLog"];
             LblDiagnosticsHeader.Text = loc["DiagnosticsHeader"];
             BtnSendInput.Content = loc["BtnSendInput"];
 
@@ -716,8 +718,15 @@ namespace AlgoDZ.App.Views
 
             if (_interpreter.State == ExecutionState.WaitingForInput)
             {
-                string typeStr = _interpreter.PendingInputType == DataType.Unknown ? "any" : kw.FormatType(_interpreter.PendingInputType);
-                LblInputPrompt.Text = string.Format(loc["PromptEnterValue"], _interpreter.PendingInputVariable, typeStr);
+                if (_interpreter.PendingInputType == DataType.Unknown)
+                {
+                    LblInputPrompt.Text = string.Format(loc["PromptEnterValueNoType"], _interpreter.PendingInputVariable);
+                }
+                else
+                {
+                    string typeStr = kw.FormatType(_interpreter.PendingInputType);
+                    LblInputPrompt.Text = string.Format(loc["PromptEnterValue"], _interpreter.PendingInputVariable, typeStr);
+                }
                 InputBarBorder.Visibility = Visibility.Visible;
                 TxtConsoleInput.Clear();
                 TxtConsoleInput.Focus();
@@ -728,12 +737,12 @@ namespace AlgoDZ.App.Views
                 if (_interpreter.State == ExecutionState.Completed)
                 {
                     AppendConsole(loc["MsgExecFinished"]);
-                    HighlightActive(null);
+                    _textualEditor.HighlightDebugStatement(null);
                 }
                 else if (_interpreter.State == ExecutionState.Error && _interpreter.LastError != null)
                 {
                     ShowDiagnostics(new List<DiagnosticMessage> { _interpreter.LastError });
-                    AppendConsole("ERROR: " + loc.FormatDiagnostic(_interpreter.LastError));
+                    AppendConsole(loc["ConsoleErrorPrefix"] + loc.FormatDiagnostic(_interpreter.LastError));
                 }
             }
         }
@@ -762,7 +771,7 @@ namespace AlgoDZ.App.Views
                 return;
             }
 
-            AppendConsole($"> {varName} = {raw}");
+            AppendConsole($"\u200E> {varName} = {raw}");
             InputBarBorder.Visibility = Visibility.Collapsed;
             RefreshDebugUi();
 
@@ -782,6 +791,7 @@ namespace AlgoDZ.App.Views
             _isRunningContinuous = false;
             InputBarBorder.Visibility = Visibility.Collapsed;
             HighlightActive(null);
+            _flowchartEditor.ClearExecutionPath();
         }
 
         private void RefreshDebugUi()
@@ -789,7 +799,8 @@ namespace AlgoDZ.App.Views
             if (_interpreter == null) return;
             var kw = KeywordSet.Get(_keywordLanguage);
 
-            HighlightActive(_interpreter.ActiveStatementId);
+            _textualEditor.HighlightDebugStatement(_interpreter.ActiveStatementId);
+            _flowchartEditor.SetExecutionPath(_interpreter.GetExecutionPathSnapshot());
 
             WatchGrid.ItemsSource = _interpreter.GetWatchSnapshot()
                 .Select(w => new

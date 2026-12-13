@@ -161,7 +161,6 @@
                              FontFamily="Consolas"
                              FontSize="13"
                              Padding="8"
-                             FlowDirection="LeftToRight"
                              BorderThickness="0"/>
                 </DockPanel>
 

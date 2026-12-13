@@ -345,10 +345,27 @@ namespace AlgoDZ.App.Views.Dialogs
             root.Children.Add(_writeListBox);
 
             var inputRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-            var delBtn = new Button { Content = "✕", Width = 30, Margin = new Thickness(4, 0, 0, 0) };
+            var delBtn = new Button
+            {
+                Content = loc["BtnRemoveItem"],
+                Padding = new Thickness(8, 4, 8, 4),
+                Margin = new Thickness(4, 0, 0, 0),
+                Background = new SolidColorBrush(Color.FromRgb(255, 235, 238)),
+                Foreground = new SolidColorBrush(Color.FromRgb(183, 28, 28)),
+                IsEnabled = false
+            };
             delBtn.Click += (s, e) =>
             {
                 if (_writeListBox.SelectedIndex >= 0) _writeItems.RemoveAt(_writeListBox.SelectedIndex);
+            };
+            _writeListBox.SelectionChanged += (s, e) => delBtn.IsEnabled = _writeListBox.SelectedIndex >= 0;
+            _writeListBox.KeyDown += (s, e) =>
+            {
+                if (e.Key == System.Windows.Input.Key.Delete && _writeListBox.SelectedIndex >= 0)
+                {
+                    _writeItems.RemoveAt(_writeListBox.SelectedIndex);
+                    e.Handled = true;
+                }
             };
             DockPanel.SetDock(delBtn, Dock.Right);
             inputRow.Children.Add(delBtn);
@@ -400,20 +417,35 @@ namespace AlgoDZ.App.Views.Dialogs
             root.Children.Add(_commentBox);
         }
 
+        private bool ValidateVariableName(string name)
+        {
+            var validation = IdentifierValidator.Validate(name);
+            if (!validation.IsValid)
+            {
+                var loc = LocalizationService.Instance;
+                string msg = loc.FormatMessage(validation.MessageKey, validation.FallbackMessage, validation.Args);
+                MessageBox.Show(this, msg, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                _varCombo?.Focus();
+                return false;
+            }
+            return true;
+        }
+
         private bool ApplyChanges()
         {
             switch (_statement)
             {
                 case ReadStatement r:
                     string rv = _varCombo.Text.Trim();
-                    if (string.IsNullOrEmpty(rv)) return false;
+                    if (!ValidateVariableName(rv)) return false;
                     r.VariableName = rv;
                     return true;
 
                 case AssignStatement a:
                     string av = _varCombo.Text.Trim();
                     string ae = _exprBox.Text.Trim();
-                    if (string.IsNullOrEmpty(av) || string.IsNullOrEmpty(ae)) return false;
+                    if (!ValidateVariableName(av)) return false;
+                    if (string.IsNullOrEmpty(ae)) return false;
                     a.VariableName = av;
                     a.Expression = ae;
                     return true;
@@ -433,7 +465,8 @@ namespace AlgoDZ.App.Views.Dialogs
 
                 case ForStatement fors:
                     string fv = _varCombo.Text.Trim();
-                    if (string.IsNullOrEmpty(fv) || string.IsNullOrWhiteSpace(_startBox.Text) || string.IsNullOrWhiteSpace(_endBox.Text))
+                    if (!ValidateVariableName(fv)) return false;
+                    if (string.IsNullOrWhiteSpace(_startBox.Text) || string.IsNullOrWhiteSpace(_endBox.Text))
                         return false;
                     fors.VariableName = fv;
                     fors.StartExpression = _startBox.Text.Trim();

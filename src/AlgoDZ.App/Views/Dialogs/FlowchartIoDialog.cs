@@ -113,10 +113,27 @@ namespace AlgoDZ.App.Views.Dialogs
             _writePanel.Children.Add(_writeListBox);
 
             var inputRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-            var delBtn = new Button { Content = "✕", Width = 30, Margin = new Thickness(4, 0, 0, 0) };
+            var delBtn = new Button
+            {
+                Content = loc["BtnRemoveItem"],
+                Padding = new Thickness(8, 4, 8, 4),
+                Margin = new Thickness(4, 0, 0, 0),
+                Background = new SolidColorBrush(Color.FromRgb(255, 235, 238)),
+                Foreground = new SolidColorBrush(Color.FromRgb(183, 28, 28)),
+                IsEnabled = false
+            };
             delBtn.Click += (s, e) =>
             {
                 if (_writeListBox.SelectedIndex >= 0) _writeItems.RemoveAt(_writeListBox.SelectedIndex);
+            };
+            _writeListBox.SelectionChanged += (s, e) => delBtn.IsEnabled = _writeListBox.SelectedIndex >= 0;
+            _writeListBox.KeyDown += (s, e) =>
+            {
+                if (e.Key == System.Windows.Input.Key.Delete && _writeListBox.SelectedIndex >= 0)
+                {
+                    _writeItems.RemoveAt(_writeListBox.SelectedIndex);
+                    e.Handled = true;
+                }
             };
             DockPanel.SetDock(delBtn, Dock.Right);
             inputRow.Children.Add(delBtn);
@@ -220,7 +237,14 @@ namespace AlgoDZ.App.Views.Dialogs
                 if (_readRadio.IsChecked == true)
                 {
                     string v = _readVarCombo.Text.Trim();
-                    if (string.IsNullOrEmpty(v)) return;
+                    var validation = IdentifierValidator.Validate(v);
+                    if (!validation.IsValid)
+                    {
+                        string msg = loc.FormatMessage(validation.MessageKey, validation.FallbackMessage, validation.Args);
+                        MessageBox.Show(this, msg, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                        _readVarCombo.Focus();
+                        return;
+                    }
                     ResultStatement = new ReadStatement { VariableName = v };
                     DialogResult = true;
                 }

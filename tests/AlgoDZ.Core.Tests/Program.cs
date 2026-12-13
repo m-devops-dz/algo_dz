@@ -37,6 +37,8 @@ namespace AlgoDZ.Core.Tests
             RunTest("Curriculum_10_MultiplicationTable_CleanCounter", TestMultiplicationTable);
             RunTest("Curriculum_11_SquareRoot_And_IntPower", TestSquareRootAndIntPower);
             RunTest("Curriculum_12_EvenNumbersUnder50_Step2", TestEvenNumbersUnder50);
+            RunTest("FlowchartPathTracking_IfElseAndLoops", TestFlowchartPathTracking);
+            RunTest("IdentifierValidation_CurriculumRules", TestIdentifierValidation);
 
             Console.WriteLine($"\nSummary: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -448,6 +450,136 @@ start
 end";
             var outLines = RunTextualAlgo(src);
             Assert(outLines.Count == 25 && outLines[0] == "0" && outLines[24] == "48", "Even numbers 0..48 should have 25 items");
+        }
+
+        private static void TestFlowchartPathTracking()
+        {
+            var fc = AlgorithmDocument.CreateSampleFlowchart();
+            var ifStmt = (IfStatement)fc.Statements[1];
+
+            // Test True branch (x = 5 >= 0)
+            var interpTrue = new StepInterpreter(fc);
+            var p0 = interpTrue.GetExecutionPathSnapshot();
+            Assert(p0.VisitedEdges.Contains(FlowPathKeys.Connector(FlowPathKeys.RootListKey, 0)), "Initial connector should be tracked");
+
+            Assert(interpTrue.Step() == ExecutionState.WaitingForInput, "Expected WaitingForInput");
+            Assert(interpTrue.ProvideInput("5", out _), "ProvideInput 5 failed");
+            Assert(interpTrue.ActiveStatementId == ifStmt.Id, "Should pause at If diamond");
+
+            // Step into If True branch
+            Assert(interpTrue.Step() == ExecutionState.Paused, "Expected Paused inside ThenBranch");
+            var pIf = interpTrue.GetExecutionPathSnapshot();
+            Assert(pIf.LastStepEdges.Contains(FlowPathKeys.IfTrueEnter(ifStmt.Id)), "IfTrueEnter should be in LastStepEdges");
+            Assert(!pIf.VisitedEdges.Contains(FlowPathKeys.IfFalseEnter(ifStmt.Id)), "IfFalseEnter must NOT be visited");
+
+            // Complete execution
+            Assert(interpTrue.RunUntilPauseOrInput() == ExecutionState.Completed, "Expected Completed");
+            var pEnd = interpTrue.GetExecutionPathSnapshot();
+            Assert(pEnd.IsCompleted, "Expected IsCompleted");
+            Assert(pEnd.VisitedEdges.Contains(FlowPathKeys.IfTrueExit(ifStmt.Id)), "IfTrueExit should be visited");
+            Assert(!pEnd.VisitedEdges.Contains(FlowPathKeys.IfFalseExit(ifStmt.Id)), "IfFalseExit must NOT be visited");
+            Assert(pEnd.VisitedEdges.Contains(FlowPathKeys.Connector(FlowPathKeys.RootListKey, 2)), "Final connector to END should be visited");
+
+            // Test False branch (x = -3 < 0)
+            var interpFalse = new StepInterpreter(fc);
+            interpFalse.Step();
+            interpFalse.ProvideInput("-3", out _);
+            interpFalse.Step();
+            var pFalse = interpFalse.GetExecutionPathSnapshot();
+            Assert(pFalse.LastStepEdges.Contains(FlowPathKeys.IfFalseEnter(ifStmt.Id)), "IfFalseEnter should be in LastStepEdges");
+            Assert(!pFalse.VisitedEdges.Contains(FlowPathKeys.IfTrueEnter(ifStmt.Id)), "IfTrueEnter must NOT be visited");
+
+            // Test While loop enter, loop-back, and exit
+            var loopDoc = new AlgorithmDocument { Name = "loop_path", Mode = ProjectMode.Flowchart };
+            var assignInit = new AssignStatement { VariableName = "i", Expression = "0" };
+            var whileStmt = new WhileStatement
+            {
+                Condition = "i < 1",
+                Body = new List<StatementNode> { new AssignStatement { VariableName = "i", Expression = "i + 1" } }
+            };
+            loopDoc.Statements.Add(assignInit);
+            loopDoc.Statements.Add(whileStmt);
+
+            var loopInterp = new StepInterpreter(loopDoc);
+            loopInterp.Step(); // i = 0
+            loopInterp.Step(); // While true -> enter body
+            var pLoopEnter = loopInterp.GetExecutionPathSnapshot();
+            Assert(pLoopEnter.LastStepEdges.Contains(FlowPathKeys.LoopEnter(whileStmt.Id)), "LoopEnter should be in LastStepEdges");
+            loopInterp.Step(); // i = i + 1 -> loop back
+            var pLoopBack = loopInterp.GetExecutionPathSnapshot();
+            Assert(pLoopBack.LastStepEdges.Contains(FlowPathKeys.LoopBack(whileStmt.Id)), "LoopBack should be in LastStepEdges");
+            Assert(loopInterp.ActiveStatementId == whileStmt.Id, "Should be back at While header");
+            Assert(loopInterp.Step() == ExecutionState.Completed, "While false should exit and complete");
+            var pLoopExit = loopInterp.GetExecutionPathSnapshot();
+            Assert(pLoopExit.LastStepEdges.Contains(FlowPathKeys.LoopExit(whileStmt.Id)), "LoopExit should be in LastStepEdges");
+        }
+
+        private static void TestIdentifierValidation()
+        {
+            // Valid identifiers
+            foreach (var valid in new[] { "a", "X", "x1", "note_1", "Moyenne_Info", "résultat", "a1_b2" })
+            {
+                var r = IdentifierValidator.Validate(valid);
+                Assert(r.IsValid, $"Expected '{valid}' to be valid, got {r.Error}");
+            }
+
+            // Empty
+            Assert(IdentifierValidator.Validate("").Error == IdentifierValidationError.Empty, "Empty should fail");
+            Assert(IdentifierValidator.Validate("   ").Error == IdentifierValidationError.Empty, "Whitespace should fail");
+
+            // Must start with letter (digits or underscore rejected)
+            foreach (var badStart in new[] { "10", "1a", "0_test", "_x", "_" })
+            {
+                var r = IdentifierValidator.Validate(badStart);
+                Assert(r.Error == IdentifierValidationError.MustStartWithLetter, $"Expected '{badStart}' to fail MustStartWithLetter, got {r.Error}");
+            }
+
+            // Contains space
+            foreach (var withSpace in new[] { "my var", "note 1", "a b" })
+            {
+                var r = IdentifierValidator.Validate(withSpace);
+                Assert(r.Error == IdentifierValidationError.ContainsSpace, $"Expected '{withSpace}' to fail ContainsSpace, got {r.Error}");
+            }
+
+            // Invalid characters
+            foreach (var badChars in new[] { "a-b", "x$", "note@1", "a.b", "x+1", "a!" })
+            {
+                var r = IdentifierValidator.Validate(badChars);
+                Assert(r.Error == IdentifierValidationError.InvalidCharacter, $"Expected '{badChars}' to fail InvalidCharacter, got {r.Error}");
+            }
+
+            // Reserved keywords
+            foreach (var kw in new[] { "var", "IF", "Si", "for", "Pour", "while", "TantQue", "integer", "entier", "true", "vrai", "and", "ET", "div", "mod", "start", "Début", "end", "Fin", "read", "Lire" })
+            {
+                var r = IdentifierValidator.Validate(kw);
+                Assert(r.Error == IdentifierValidationError.ReservedKeyword, $"Expected '{kw}' to fail ReservedKeyword, got {r.Error}");
+            }
+
+            // Parser rejects invalid variable/const/algorithm names
+            var parseNumVar = AlgorithmParser.Parse("Algorithm test1\n    var 10: integer;\nstart\nend");
+            Assert(!parseNumVar.Success && parseNumVar.Diagnostics.Any(d => d.Code == "PARSE_INVALID_NAME"), "Parser should reject var 10");
+
+            var parseSpaceVar = AlgorithmParser.Parse("Algorithm test1\n    var my var: integer;\nstart\nend");
+            Assert(!parseSpaceVar.Success && parseSpaceVar.Diagnostics.Any(d => d.Code == "PARSE_INVALID_NAME"), "Parser should reject var with space");
+
+            var parseKwVar = AlgorithmParser.Parse("Algorithm test1\n    var if: integer;\nstart\nend");
+            Assert(!parseKwVar.Success && parseKwVar.Diagnostics.Any(d => d.Code == "PARSE_INVALID_NAME"), "Parser should reject keyword var");
+
+            var parseBadAlgo = AlgorithmParser.Parse("Algorithm 10\nstart\nend");
+            Assert(!parseBadAlgo.Success && parseBadAlgo.Diagnostics.Any(d => d.Code == "PARSE_INVALID_NAME"), "Parser should reject Algorithm 10");
+
+            // TypeChecker rejects invalid names in both Textual and Flowchart modes
+            var badDoc = new AlgorithmDocument { Name = "10", Mode = ProjectMode.Textual };
+            badDoc.Variables.Add(new VariableDeclaration { Name = "10", Type = DataType.Integer });
+            badDoc.Constants.Add(new ConstantDeclaration { Name = "for", Type = DataType.Integer, RawValue = "1" });
+            var diags = TypeChecker.Validate(badDoc);
+            Assert(diags.Count(d => d.Code == "TC_INVALID_NAME") >= 3, "TypeChecker should reject invalid algo, var, and const names");
+
+            var badFlow = new AlgorithmDocument { Name = "ok_flow", Mode = ProjectMode.Flowchart };
+            badFlow.Statements.Add(new ReadStatement { VariableName = "10" });
+            badFlow.Statements.Add(new AssignStatement { VariableName = "my var", Expression = "5" });
+            var flowDiags = TypeChecker.Validate(badFlow);
+            Assert(flowDiags.Count(d => d.Code == "TC_INVALID_NAME") == 2, "TypeChecker should reject invalid variable names in Flowchart mode");
         }
     }
 }

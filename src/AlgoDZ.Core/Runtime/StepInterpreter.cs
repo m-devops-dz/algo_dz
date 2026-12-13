@@ -35,12 +35,41 @@ namespace AlgoDZ.Core.Runtime
         public string NewValue { get; set; }
     }
 
+    public static class FlowPathKeys
+    {
+        public const string RootListKey = "root";
+        public static string IfThenListKey(string ifId) => ifId + ":then";
+        public static string IfElseListKey(string ifId) => ifId + ":else";
+        public static string LoopBodyListKey(string loopId) => loopId + ":body";
+
+        public static string Connector(string listKey, int index) => $"{listKey}:conn:{index}";
+        public static string IfTrueEnter(string ifId) => $"{ifId}:if-true-enter";
+        public static string IfFalseEnter(string ifId) => $"{ifId}:if-false-enter";
+        public static string IfTrueExit(string ifId) => $"{ifId}:if-true-exit";
+        public static string IfFalseExit(string ifId) => $"{ifId}:if-false-exit";
+        public static string LoopEnter(string loopId) => $"{loopId}:loop-enter";
+        public static string LoopBack(string loopId) => $"{loopId}:loop-back";
+        public static string LoopExit(string loopId) => $"{loopId}:loop-exit";
+    }
+
+    public sealed class ExecutionPathState
+    {
+        public string ActiveStatementId { get; set; }
+        public bool IsStarted { get; set; }
+        public bool IsCompleted { get; set; }
+        public HashSet<string> VisitedStatements { get; } = new HashSet<string>();
+        public HashSet<string> VisitedEdges { get; } = new HashSet<string>();
+        public HashSet<string> LastStepEdges { get; } = new HashSet<string>();
+    }
+
     public sealed class StepInterpreter
     {
         private sealed class BlockFrame
         {
             public List<StatementNode> Statements;
             public int NextIndex;
+            public string ListKey;
+            public string ExitEdgeKey;
             public WhileStatement WhileOwner;
             public ForStatement ForOwner;
             public bool ForInitialized;
@@ -58,6 +87,9 @@ namespace AlgoDZ.Core.Runtime
         private readonly Dictionary<string, DataType> _declaredTypes = new Dictionary<string, DataType>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _constants = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _variableOrder = new List<string>();
+        private readonly HashSet<string> _visitedStatements = new HashSet<string>();
+        private readonly HashSet<string> _visitedEdges = new HashSet<string>();
+        private readonly HashSet<string> _lastStepEdges = new HashSet<string>();
 
         private ReadStatement _pendingRead;
 
@@ -91,6 +123,9 @@ namespace AlgoDZ.Core.Runtime
             _variableOrder.Clear();
             OutputLines.Clear();
             Trace.Clear();
+            _visitedStatements.Clear();
+            _visitedEdges.Clear();
+            _lastStepEdges.Clear();
             LastError = null;
             _pendingRead = null;
             StepCount = 0;
@@ -118,14 +153,29 @@ namespace AlgoDZ.Core.Runtime
                         _variableOrder.Add(v.Name);
                 }
 
-                _frames.Push(new BlockFrame { Statements = _document.Statements, NextIndex = 0 });
+                _frames.Push(new BlockFrame { Statements = _document.Statements, NextIndex = 0, ListKey = FlowPathKeys.RootListKey });
                 State = ExecutionState.Ready;
+                RecordEdge(FlowPathKeys.Connector(FlowPathKeys.RootListKey, 0));
                 PeekNextActiveStatement();
             }
             catch (ExpressionException ex)
             {
                 Fail(ex.ErrorCode, ex.ErrorCode, ex.Message, null, ex.Args);
             }
+        }
+
+        public ExecutionPathState GetExecutionPathSnapshot()
+        {
+            var snap = new ExecutionPathState
+            {
+                ActiveStatementId = ActiveStatementId,
+                IsStarted = true,
+                IsCompleted = State == ExecutionState.Completed
+            };
+            foreach (var s in _visitedStatements) snap.VisitedStatements.Add(s);
+            foreach (var e in _visitedEdges) snap.VisitedEdges.Add(e);
+            foreach (var e in _lastStepEdges) snap.LastStepEdges.Add(e);
+            return snap;
         }
 
         public List<VariableWatchItem> GetWatchSnapshot()
@@ -167,6 +217,8 @@ namespace AlgoDZ.Core.Runtime
                 return State;
             }
 
+            _lastStepEdges.Clear();
+
             while (_frames.Count > 0)
             {
                 var frame = _frames.Peek();
@@ -182,17 +234,21 @@ namespace AlgoDZ.Core.Runtime
                         try
                         {
                             var condVal = ExpressionEngine.Evaluate(frame.WhileOwner.Condition, LookupRuntimeValue);
+                            _visitedStatements.Add(frame.WhileOwner.Id);
                             if (condVal.AsBool())
                             {
+                                RecordEdge(FlowPathKeys.LoopEnter(frame.WhileOwner.Id));
                                 frame.NextIndex = 0;
-                                State = ExecutionState.Paused;
-                                PeekNextActiveStatement();
+                                EnterLoopBody(frame, frame.WhileOwner.Id);
                                 return State;
                             }
                             else
                             {
+                                string loopId = frame.WhileOwner.Id;
                                 _frames.Pop();
-                                continue;
+                                RecordEdge(FlowPathKeys.LoopExit(loopId));
+                                AdvanceAfterStatement();
+                                return State;
                             }
                         }
                         catch (ExpressionException ex)
@@ -215,6 +271,7 @@ namespace AlgoDZ.Core.Runtime
                                 ? nextNum <= frame.ForEnd + 1e-12
                                 : nextNum >= frame.ForEnd - 1e-12;
 
+                            _visitedStatements.Add(frame.ForOwner.Id);
                             if (keepGoing)
                             {
                                 AlgoValue nextVal = frame.ForIsInteger
@@ -229,15 +286,18 @@ namespace AlgoDZ.Core.Runtime
                                     VariableName = frame.ForOwner.VariableName,
                                     NewValue = nextVal.ToDisplayString(_keywordLanguage)
                                 });
+                                RecordEdge(FlowPathKeys.LoopEnter(frame.ForOwner.Id));
                                 frame.NextIndex = 0;
-                                State = ExecutionState.Paused;
-                                PeekNextActiveStatement();
+                                EnterLoopBody(frame, frame.ForOwner.Id);
                                 return State;
                             }
                             else
                             {
+                                string loopId = frame.ForOwner.Id;
                                 _frames.Pop();
-                                continue;
+                                RecordEdge(FlowPathKeys.LoopExit(loopId));
+                                AdvanceAfterStatement();
+                                return State;
                             }
                         }
                         catch (ExpressionException ex)
@@ -247,6 +307,10 @@ namespace AlgoDZ.Core.Runtime
                         }
                     }
 
+                    if (!string.IsNullOrEmpty(frame.ExitEdgeKey))
+                    {
+                        RecordEdge(frame.ExitEdgeKey);
+                    }
                     _frames.Pop();
                     continue;
                 }
@@ -261,6 +325,8 @@ namespace AlgoDZ.Core.Runtime
                     {
                         case CommentStatement _:
                             // Comments do nothing; advance automatically
+                            _visitedStatements.Add(stmt.Id);
+                            RecordEdge(FlowPathKeys.Connector(frame.ListKey, frame.NextIndex));
                             continue;
 
                         case ReadStatement r:
@@ -286,8 +352,8 @@ namespace AlgoDZ.Core.Runtime
                                 VariableName = "",
                                 NewValue = line
                             });
-                            State = ExecutionState.Paused;
-                            PeekNextActiveStatement();
+                            _visitedStatements.Add(w.Id);
+                            AdvanceAfterStatement();
                             return State;
 
                         case AssignStatement a:
@@ -306,8 +372,8 @@ namespace AlgoDZ.Core.Runtime
                                 VariableName = a.VariableName,
                                 NewValue = _values[a.VariableName].ToDisplayString(_keywordLanguage)
                             });
-                            State = ExecutionState.Paused;
-                            PeekNextActiveStatement();
+                            _visitedStatements.Add(a.Id);
+                            AdvanceAfterStatement();
                             return State;
 
                         case IfStatement ifs:
@@ -320,16 +386,53 @@ namespace AlgoDZ.Core.Runtime
                                 VariableName = "?",
                                 NewValue = AlgoValue.FromBoolean(ifCond).ToDisplayString(_keywordLanguage)
                             });
-                            if (ifCond && ifs.ThenBranch.Count > 0)
+                            _visitedStatements.Add(ifs.Id);
+                            if (ifCond)
                             {
-                                _frames.Push(new BlockFrame { Statements = ifs.ThenBranch, NextIndex = 0 });
+                                string thenKey = FlowPathKeys.IfThenListKey(ifs.Id);
+                                RecordEdge(FlowPathKeys.IfTrueEnter(ifs.Id));
+                                RecordEdge(FlowPathKeys.Connector(thenKey, 0));
+                                if (ifs.ThenBranch.Count > 0)
+                                {
+                                    _frames.Push(new BlockFrame
+                                    {
+                                        Statements = ifs.ThenBranch,
+                                        NextIndex = 0,
+                                        ListKey = thenKey,
+                                        ExitEdgeKey = FlowPathKeys.IfTrueExit(ifs.Id)
+                                    });
+                                    ActiveStatementId = ifs.ThenBranch[0].Id;
+                                    State = ExecutionState.Paused;
+                                }
+                                else
+                                {
+                                    RecordEdge(FlowPathKeys.IfTrueExit(ifs.Id));
+                                    AdvanceAfterStatement();
+                                }
                             }
-                            else if (!ifCond && ifs.ElseBranch.Count > 0)
+                            else
                             {
-                                _frames.Push(new BlockFrame { Statements = ifs.ElseBranch, NextIndex = 0 });
+                                string elseKey = FlowPathKeys.IfElseListKey(ifs.Id);
+                                RecordEdge(FlowPathKeys.IfFalseEnter(ifs.Id));
+                                RecordEdge(FlowPathKeys.Connector(elseKey, 0));
+                                if (ifs.ElseBranch.Count > 0)
+                                {
+                                    _frames.Push(new BlockFrame
+                                    {
+                                        Statements = ifs.ElseBranch,
+                                        NextIndex = 0,
+                                        ListKey = elseKey,
+                                        ExitEdgeKey = FlowPathKeys.IfFalseExit(ifs.Id)
+                                    });
+                                    ActiveStatementId = ifs.ElseBranch[0].Id;
+                                    State = ExecutionState.Paused;
+                                }
+                                else
+                                {
+                                    RecordEdge(FlowPathKeys.IfFalseExit(ifs.Id));
+                                    AdvanceAfterStatement();
+                                }
                             }
-                            State = ExecutionState.Paused;
-                            PeekNextActiveStatement();
                             return State;
 
                         case WhileStatement whiles:
@@ -342,17 +445,25 @@ namespace AlgoDZ.Core.Runtime
                                 VariableName = "?",
                                 NewValue = AlgoValue.FromBoolean(wCond).ToDisplayString(_keywordLanguage)
                             });
+                            _visitedStatements.Add(whiles.Id);
                             if (wCond)
                             {
-                                _frames.Push(new BlockFrame
+                                RecordEdge(FlowPathKeys.LoopEnter(whiles.Id));
+                                var bodyFrame = new BlockFrame
                                 {
                                     Statements = whiles.Body,
                                     NextIndex = 0,
+                                    ListKey = FlowPathKeys.LoopBodyListKey(whiles.Id),
                                     WhileOwner = whiles
-                                });
+                                };
+                                _frames.Push(bodyFrame);
+                                EnterLoopBody(bodyFrame, whiles.Id);
                             }
-                            State = ExecutionState.Paused;
-                            PeekNextActiveStatement();
+                            else
+                            {
+                                RecordEdge(FlowPathKeys.LoopExit(whiles.Id));
+                                AdvanceAfterStatement();
+                            }
                             return State;
 
                         case ForStatement fors:
@@ -391,24 +502,32 @@ namespace AlgoDZ.Core.Runtime
                                 NewValue = initCounter.ToDisplayString(_keywordLanguage)
                             });
 
+                            _visitedStatements.Add(fors.Id);
                             double startNum = startVal.AsDouble();
                             double endNum = endVal.AsDouble();
                             bool enter = stepNum >= 0 ? startNum <= endNum + 1e-12 : startNum >= endNum - 1e-12;
                             if (enter)
                             {
-                                _frames.Push(new BlockFrame
+                                RecordEdge(FlowPathKeys.LoopEnter(fors.Id));
+                                var bodyFrame = new BlockFrame
                                 {
                                     Statements = fors.Body,
                                     NextIndex = 0,
+                                    ListKey = FlowPathKeys.LoopBodyListKey(fors.Id),
                                     ForOwner = fors,
                                     ForInitialized = true,
                                     ForEnd = endNum,
                                     ForStep = stepNum,
                                     ForIsInteger = isInt
-                                });
+                                };
+                                _frames.Push(bodyFrame);
+                                EnterLoopBody(bodyFrame, fors.Id);
                             }
-                            State = ExecutionState.Paused;
-                            PeekNextActiveStatement();
+                            else
+                            {
+                                RecordEdge(FlowPathKeys.LoopExit(fors.Id));
+                                AdvanceAfterStatement();
+                            }
                             return State;
                     }
                 }
@@ -472,8 +591,9 @@ namespace AlgoDZ.Core.Runtime
             });
 
             _pendingRead = null;
-            State = ExecutionState.Paused;
-            PeekNextActiveStatement();
+            _lastStepEdges.Clear();
+            _visitedStatements.Add(stmtId);
+            AdvanceAfterStatement();
             return true;
         }
 
@@ -499,6 +619,70 @@ namespace AlgoDZ.Core.Runtime
                     _variableOrder.Add(name);
             }
             _values[name] = value;
+        }
+
+        private void RecordEdge(string edgeKey)
+        {
+            if (string.IsNullOrEmpty(edgeKey)) return;
+            _visitedEdges.Add(edgeKey);
+            _lastStepEdges.Add(edgeKey);
+        }
+
+        private void EnterLoopBody(BlockFrame bodyFrame, string loopId)
+        {
+            RecordEdge(FlowPathKeys.Connector(bodyFrame.ListKey, 0));
+            if (bodyFrame.Statements.Count > 0)
+            {
+                ActiveStatementId = bodyFrame.Statements[0].Id;
+            }
+            else
+            {
+                RecordEdge(FlowPathKeys.LoopBack(loopId));
+                ActiveStatementId = loopId;
+            }
+            State = ExecutionState.Paused;
+        }
+
+        private void AdvanceAfterStatement()
+        {
+            while (_frames.Count > 0)
+            {
+                var frame = _frames.Peek();
+                RecordEdge(FlowPathKeys.Connector(frame.ListKey, frame.NextIndex));
+
+                if (frame.NextIndex < frame.Statements.Count)
+                {
+                    ActiveStatementId = frame.Statements[frame.NextIndex].Id;
+                    State = ExecutionState.Paused;
+                    return;
+                }
+
+                if (frame.WhileOwner != null)
+                {
+                    RecordEdge(FlowPathKeys.LoopBack(frame.WhileOwner.Id));
+                    ActiveStatementId = frame.WhileOwner.Id;
+                    State = ExecutionState.Paused;
+                    return;
+                }
+
+                if (frame.ForOwner != null)
+                {
+                    RecordEdge(FlowPathKeys.LoopBack(frame.ForOwner.Id));
+                    ActiveStatementId = frame.ForOwner.Id;
+                    State = ExecutionState.Paused;
+                    return;
+                }
+
+                if (!string.IsNullOrEmpty(frame.ExitEdgeKey))
+                {
+                    RecordEdge(frame.ExitEdgeKey);
+                }
+
+                _frames.Pop();
+            }
+
+            ActiveStatementId = null;
+            State = ExecutionState.Completed;
         }
 
         private void PeekNextActiveStatement()
