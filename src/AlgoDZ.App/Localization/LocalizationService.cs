@@ -182,6 +182,7 @@ namespace AlgoDZ.App.Localization
             ["BtnInsertVar"] = new Entry("إدراج متغير", "Insérer variable", "Insert Variable"),
             ["BtnAddText"] = new Entry("+ إضافة نص", "+ Ajouter texte", "+ Add Text"),
             ["BtnAddExpr"] = new Entry("+ إضافة متغير/تعبير", "+ Ajouter var/calcul", "+ Add Var/Expr"),
+            ["BtnUpdateItem"] = new Entry("تحديث المحدد", "Mettre à jour", "Update"),
             ["BtnRemoveItem"] = new Entry("حذف المحدد", "Supprimer", "Remove"),
             ["MenuChangeType"] = new Entry("تغيير النوع إلى", "Changer le type en", "Change type to"),
             ["MenuEditVar"] = new Entry("تعديل {0}", "Modifier {0}", "Edit {0}"),

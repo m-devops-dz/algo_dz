@@ -350,13 +350,25 @@ namespace AlgoDZ.Core.Runtime
                             return State;
 
                         case WriteStatement w:
-                            var parts = new List<string>();
+                            var sbLine = new System.Text.StringBuilder();
                             foreach (var expr in w.Expressions)
                             {
                                 var val = ExpressionEngine.Evaluate(expr, LookupRuntimeValue);
-                                parts.Add(val.ToDisplayString(_keywordLanguage));
+                                string piece = val.ToDisplayString(_keywordLanguage);
+                                if (sbLine.Length > 0 && piece.Length > 0)
+                                {
+                                    char prevEnd = sbLine[sbLine.Length - 1];
+                                    char nextStart = piece[0];
+                                    bool prevNeedsSpace = char.IsLetterOrDigit(prevEnd) || prevEnd == ':';
+                                    bool nextNeedsSpace = char.IsLetterOrDigit(nextStart) || nextStart == '-';
+                                    if (prevNeedsSpace && nextNeedsSpace)
+                                    {
+                                        sbLine.Append(' ');
+                                    }
+                                }
+                                sbLine.Append(piece);
                             }
-                            string line = string.Concat(parts);
+                            string line = sbLine.ToString();
                             if (_currentLineOpen && OutputLines.Count > 0)
                                 OutputLines[OutputLines.Count - 1] += line;
                             else

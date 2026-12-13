@@ -30,6 +30,7 @@ namespace AlgoDZ.App.Views.Dialogs
         private ListBox _writeListBox;
         private TextBox _writeInputBox;
         private CheckBox _addNewLineCheck;
+        private int _editingWriteIndex = -1;
 
         public StatementEditorDialog(StatementNode statement, IEnumerable<string> availableVars, KeywordLanguage kwLang, bool allowFreeVarNames)
         {
@@ -39,7 +40,7 @@ namespace AlgoDZ.App.Views.Dialogs
 
             var loc = LocalizationService.Instance;
             Title = GetDialogTitle(statement.Kind, loc);
-            Width = 520;
+            Width = 580;
             SizeToContent = SizeToContent.Height;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ResizeMode = ResizeMode.NoResize;
@@ -413,19 +414,71 @@ namespace AlgoDZ.App.Views.Dialogs
             };
             delBtn.Click += (s, e) =>
             {
-                if (_writeListBox.SelectedIndex >= 0) _writeItems.RemoveAt(_writeListBox.SelectedIndex);
+                if (_writeListBox.SelectedIndex >= 0)
+                {
+                    _writeItems.RemoveAt(_writeListBox.SelectedIndex);
+                    _editingWriteIndex = -1;
+                    _writeInputBox.Clear();
+                }
             };
-            _writeListBox.SelectionChanged += (s, e) => delBtn.IsEnabled = _writeListBox.SelectedIndex >= 0;
+
+            var updateBtn = new Button
+            {
+                Content = loc["BtnUpdateItem"],
+                Padding = new Thickness(8, 4, 8, 4),
+                Margin = new Thickness(4, 0, 0, 0),
+                Background = new SolidColorBrush(Color.FromRgb(227, 242, 253)),
+                Foreground = new SolidColorBrush(Color.FromRgb(13, 71, 161)),
+                IsEnabled = false
+            };
+            Action commitEdit = () =>
+            {
+                if (_editingWriteIndex >= 0 && _editingWriteIndex < _writeItems.Count)
+                {
+                    string edited = _writeInputBox.Text.Trim();
+                    if (!string.IsNullOrEmpty(edited))
+                    {
+                        _writeItems[_editingWriteIndex] = edited;
+                    }
+                    _writeListBox.SelectedIndex = -1;
+                    _editingWriteIndex = -1;
+                    _writeInputBox.Clear();
+                }
+            };
+            updateBtn.Click += (s, e) => commitEdit();
+
+            _writeListBox.SelectionChanged += (s, e) =>
+            {
+                int idx = _writeListBox.SelectedIndex;
+                bool hasSel = idx >= 0 && idx < _writeItems.Count;
+                delBtn.IsEnabled = hasSel;
+                updateBtn.IsEnabled = hasSel;
+                if (hasSel)
+                {
+                    _editingWriteIndex = idx;
+                    _writeInputBox.Text = _writeItems[idx];
+                    _writeInputBox.CaretIndex = _writeInputBox.Text.Length;
+                }
+                else
+                {
+                    _editingWriteIndex = -1;
+                }
+            };
             _writeListBox.KeyDown += (s, e) =>
             {
                 if (e.Key == System.Windows.Input.Key.Delete && _writeListBox.SelectedIndex >= 0)
                 {
                     _writeItems.RemoveAt(_writeListBox.SelectedIndex);
+                    _editingWriteIndex = -1;
+                    _writeInputBox.Clear();
                     e.Handled = true;
                 }
             };
             DockPanel.SetDock(delBtn, Dock.Right);
             inputRow.Children.Add(delBtn);
+
+            DockPanel.SetDock(updateBtn, Dock.Right);
+            inputRow.Children.Add(updateBtn);
 
             var addTextBtn = new Button { Content = loc["BtnAddText"], Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(4, 0, 0, 0) };
             addTextBtn.Click += (s, e) =>
@@ -435,6 +488,8 @@ namespace AlgoDZ.App.Views.Dialogs
                 {
                     if (!(t.StartsWith("\"") && t.EndsWith("\""))) t = $"\"{t}\"";
                     _writeItems.Add(t);
+                    _writeListBox.SelectedIndex = -1;
+                    _editingWriteIndex = -1;
                     _writeInputBox.Clear();
                 }
             };
@@ -448,6 +503,8 @@ namespace AlgoDZ.App.Views.Dialogs
                 if (!string.IsNullOrEmpty(t))
                 {
                     _writeItems.Add(t);
+                    _writeListBox.SelectedIndex = -1;
+                    _editingWriteIndex = -1;
                     _writeInputBox.Clear();
                 }
             };
@@ -456,6 +513,14 @@ namespace AlgoDZ.App.Views.Dialogs
 
             _writeInputBox = CreateExprBox("");
             _writeInputBox.Margin = new Thickness(0);
+            _writeInputBox.KeyDown += (s, e) =>
+            {
+                if (e.Key == System.Windows.Input.Key.Enter && _editingWriteIndex >= 0)
+                {
+                    commitEdit();
+                    e.Handled = true;
+                }
+            };
             inputRow.Children.Add(_writeInputBox);
 
             root.Children.Add(inputRow);
@@ -543,7 +608,11 @@ namespace AlgoDZ.App.Views.Dialogs
                 case WriteStatement w:
                     if (!string.IsNullOrWhiteSpace(_writeInputBox.Text))
                     {
-                        _writeItems.Add(_writeInputBox.Text.Trim());
+                        string pending = _writeInputBox.Text.Trim();
+                        if (_editingWriteIndex >= 0 && _editingWriteIndex < _writeItems.Count)
+                            _writeItems[_editingWriteIndex] = pending;
+                        else
+                            _writeItems.Add(pending);
                     }
                     if (_writeItems.Count == 0) return false;
                     w.Expressions = _writeItems.ToList();
