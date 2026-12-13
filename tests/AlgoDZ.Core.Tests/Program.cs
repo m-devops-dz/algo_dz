@@ -25,6 +25,18 @@ namespace AlgoDZ.Core.Tests
             RunTest("Interpreter_ForWhileIf_SumEven", TestInterpreterLoopsAndIf);
             RunTest("Interpreter_InfiniteLoopGuard", TestInfiniteLoopGuard);
             RunTest("Serialization_RoundTrip", TestSerializationRoundTrip);
+            RunTest("Curriculum_01_LinearEquation_ax_plus_b", TestLinearEquation);
+            RunTest("Curriculum_02_Max3Numbers_And_ShortCircuit", TestMax3AndShortCircuit);
+            RunTest("Curriculum_03_InfoSubjectAverage_FrenchComma", TestInfoAverage);
+            RunTest("Curriculum_04_ClassAverage_PassFailResit", TestClassAveragePassFailResit);
+            RunTest("Curriculum_05_PositiveNegativeZero", TestPositiveNegativeZero);
+            RunTest("Curriculum_06_RectanglePerimeter_L_and_l", TestRectanglePerimeterCaseSensitive);
+            RunTest("Curriculum_07_Max2Numbers", TestMax2Numbers);
+            RunTest("Curriculum_08_EvenOrOdd", TestEvenOrOdd);
+            RunTest("Curriculum_09_AbsoluteValue", TestAbsoluteValue);
+            RunTest("Curriculum_10_MultiplicationTable_CleanCounter", TestMultiplicationTable);
+            RunTest("Curriculum_11_SquareRoot_And_IntPower", TestSquareRootAndIntPower);
+            RunTest("Curriculum_12_EvenNumbersUnder50_Step2", TestEvenNumbersUnder50);
 
             Console.WriteLine($"\nSummary: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -184,6 +196,258 @@ end";
             Assert(restored.Mode == ProjectMode.Flowchart, "Mode mismatch");
             Assert(restored.Statements.Count == 2, "Statement count mismatch");
             Assert(restored.Statements[1] is IfStatement ifs && ifs.ThenBranch.Count == 2 && ifs.ElseBranch.Count == 2, "Branches mismatch");
+        }
+
+        private static List<string> RunTextualAlgo(string source, params string[] inputs)
+        {
+            var res = AlgorithmParser.Parse(source);
+            Assert(res.Success, "Parse failed: " + string.Join("; ", res.Diagnostics));
+            var diags = TypeChecker.Validate(res.Document);
+            var errors = diags.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+            Assert(errors.Count == 0, "Type errors: " + string.Join("; ", errors));
+
+            var interp = new StepInterpreter(res.Document);
+            int idx = 0;
+            while (true)
+            {
+                var st = interp.RunUntilPauseOrInput();
+                if (st == ExecutionState.WaitingForInput)
+                {
+                    Assert(idx < inputs.Length, $"Not enough test inputs for {interp.PendingInputVariable}");
+                    Assert(interp.ProvideInput(inputs[idx++], out var err), $"Input rejected: {err}");
+                }
+                else
+                {
+                    Assert(st == ExecutionState.Completed, $"Expected Completed, got {st} ({interp.LastError})");
+                    return interp.OutputLines;
+                }
+            }
+        }
+
+        private static void TestLinearEquation()
+        {
+            string src = @"Algorithm eq1
+    var a, b, x: real;
+start
+    Read(a);
+    Read(b);
+    If (a = 0) then
+        If (b = 0) then
+            Write(""Infini"");
+        else
+            Write(""Impossible"");
+        EndIf
+    else
+        x = -b / a;
+        Write(x);
+    EndIf
+end";
+            Assert(RunTextualAlgo(src, "2", "-6")[0] == "3", "2x - 6 = 0 should give 3");
+            Assert(RunTextualAlgo(src, "0", "0")[0] == "Infini", "0x + 0 = 0 should give Infini");
+            Assert(RunTextualAlgo(src, "0", "5")[0] == "Impossible", "0x + 5 = 0 should give Impossible");
+        }
+
+        private static void TestMax3AndShortCircuit()
+        {
+            string src = @"Algorithm max3
+    var a, b, c, m: real;
+start
+    Read(a);
+    Read(b);
+    Read(c);
+    If (a >= b AND a >= c) then
+        m = a;
+    else
+        If (b >= c) then
+            m = b;
+        else
+            m = c;
+        EndIf
+    EndIf
+    If (a <> 0 AND b / a > 0) then
+        Write(m);
+    else
+        Write(m);
+    EndIf
+end";
+            Assert(RunTextualAlgo(src, "0", "15", "9")[0] == "15", "Max of 0, 15, 9 should be 15 without div-by-zero");
+        }
+
+        private static void TestInfoAverage()
+        {
+            string src = @"Algorithme moyenne_info
+    var eval, td, exam, résultat: réel;
+Début
+    Lire(eval);
+    Lire(td);
+    Lire(exam);
+    résultat ← (eval + td + 2 * exam) / 4;
+    Écrire(résultat);
+Fin";
+            // Test French comma decimal input "14,5"
+            Assert(RunTextualAlgo(src, "14,5", "15,5", "15")[0] == "15", "Average should be 15");
+        }
+
+        private static void TestClassAveragePassFailResit()
+        {
+            string src = @"Algorithm class_avg
+    var i, n: integer;
+    var note, s, moy: real;
+start
+    Read(n);
+    s = 0;
+    For i from 1 to n do
+        Read(note);
+        s = s + note;
+    EndFor
+    moy = s / n;
+    If (moy >= 10) then
+        Write(""ناجح"");
+    else
+        If (moy >= 9 AND moy < 10) then
+            Write(""استدراك"");
+        else
+            Write(""راسب"");
+        EndIf
+    EndIf
+end";
+            Assert(RunTextualAlgo(src, "2", "12", "14")[0] == "ناجح", "13 should pass");
+            Assert(RunTextualAlgo(src, "2", "9", "10")[0] == "استدراك", "9.5 should resit");
+            Assert(RunTextualAlgo(src, "2", "7", "8")[0] == "راسب", "7.5 should fail");
+        }
+
+        private static void TestPositiveNegativeZero()
+        {
+            string src = @"Algorithm sign
+    var x: real;
+start
+    Read(x);
+    If (x > 0) then
+        Write(""موجب"");
+    else
+        If (x < 0) then
+            Write(""سالب"");
+        else
+            Write(""معدوم"");
+        EndIf
+    EndIf
+end";
+            Assert(RunTextualAlgo(src, "5")[0] == "موجب", "5 is positive");
+            Assert(RunTextualAlgo(src, "-3")[0] == "سالب", "-3 is negative");
+            Assert(RunTextualAlgo(src, "0")[0] == "معدوم", "0 is zero");
+        }
+
+        private static void TestRectanglePerimeterCaseSensitive()
+        {
+            string src = @"Algorithm rect_perim
+    var L, l, P: real;
+start
+    Read(L);
+    Read(l);
+    P = (L + l) * 2;
+    Write(P);
+end";
+            Assert(RunTextualAlgo(src, "10", "4")[0] == "28", "Perimeter of L=10, l=4 should be 28");
+        }
+
+        private static void TestMax2Numbers()
+        {
+            string src = @"Algorithm max2
+    var a, b: real;
+start
+    Read(a);
+    Read(b);
+    If (a > b) then
+        Write(a);
+    else
+        Write(b);
+    EndIf
+end";
+            Assert(RunTextualAlgo(src, "8", "12")[0] == "12", "Max of 8, 12 should be 12");
+        }
+
+        private static void TestEvenOrOdd()
+        {
+            string src = @"Algorithm parity
+    var n: integer;
+start
+    Read(n);
+    If (n mod 2 = 0) then
+        Write(""زوجي"");
+    else
+        Write(""فردي"");
+    EndIf
+end";
+            Assert(RunTextualAlgo(src, "8")[0] == "زوجي", "8 is even");
+            Assert(RunTextualAlgo(src, "-3")[0] == "فردي", "-3 is odd");
+        }
+
+        private static void TestAbsoluteValue()
+        {
+            string src = @"Algorithm abs_val
+    var x, a: real;
+start
+    Read(x);
+    If (x >= 0) then
+        a = x;
+    else
+        a = -1 * x;
+    EndIf
+    Write(a);
+end";
+            Assert(RunTextualAlgo(src, "-45")[0] == "45", "abs(-45) = 45");
+            Assert(RunTextualAlgo(src, "12")[0] == "12", "abs(12) = 12");
+        }
+
+        private static void TestMultiplicationTable()
+        {
+            string src = @"Algorithm mult_table
+    var n, i: integer;
+start
+    Read(n);
+    For i from 1 to 10 do
+        Write(n, "" x "", i, "" = "", n * i);
+    EndFor
+end";
+            var outLines = RunTextualAlgo(src, "5");
+            Assert(outLines.Count == 10, "Should print 10 lines");
+            Assert(outLines[0] == "5 x 1 = 5" && outLines[9] == "5 x 10 = 50", "Multiplication table output mismatch");
+        }
+
+        private static void TestSquareRootAndIntPower()
+        {
+            string src = @"Algorithm sqrt_and_pow
+    var x, r: real;
+    var n, p: integer;
+start
+    Read(x);
+    If (x >= 0) then
+        r = sqrt(x);
+        Write(r);
+    else
+        Write(""Error"");
+    EndIf
+    n = 3;
+    p = n ^ 2;
+    Write(p);
+end";
+            var outPos = RunTextualAlgo(src, "16");
+            Assert(outPos[0] == "4" && outPos[1] == "9", "sqrt(16)=4 and 3^2=9");
+            var outNeg = RunTextualAlgo(src, "-9");
+            Assert(outNeg[0] == "Error", "Negative sqrt should take else branch");
+        }
+
+        private static void TestEvenNumbersUnder50()
+        {
+            string src = @"Algorithm even_under_50
+    var i: integer;
+start
+    For i from 0 to 48 step 2 do
+        Write(i);
+    EndFor
+end";
+            var outLines = RunTextualAlgo(src);
+            Assert(outLines.Count == 25 && outLines[0] == "0" && outLines[24] == "48", "Even numbers 0..48 should have 25 items");
         }
     }
 }

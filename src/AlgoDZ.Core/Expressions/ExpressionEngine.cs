@@ -271,7 +271,7 @@ namespace AlgoDZ.Core.Expressions
 
         public static HashSet<string> ExtractIdentifiers(string expression)
         {
-            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ids = new HashSet<string>(StringComparer.Ordinal);
             if (string.IsNullOrWhiteSpace(expression)) return ids;
             try
             {
@@ -487,35 +487,41 @@ namespace AlgoDZ.Core.Expressions
             public ExprToken Current => _tokens[_pos];
             private ExprToken Advance() => _tokens[_pos++];
 
-            public AlgoValue ParseExpression() => ParseOr();
+            public AlgoValue ParseExpression(bool eval = true) => ParseOr(eval);
 
-            private AlgoValue ParseOr()
+            private AlgoValue ParseOr(bool eval)
             {
-                var left = ParseAnd();
+                var left = ParseAnd(eval);
                 while (Current.Kind == ExprTokenKind.Or)
                 {
                     Advance();
-                    var right = ParseAnd();
-                    left = AlgoValue.FromBoolean(left.AsBool() || right.AsBool());
+                    bool leftBool = eval && left.AsBool();
+                    // Short-circuit: if left is already true, still parse tokens on right without evaluating
+                    var right = ParseAnd(eval && !leftBool);
+                    if (eval)
+                        left = AlgoValue.FromBoolean(leftBool || right.AsBool());
                 }
                 return left;
             }
 
-            private AlgoValue ParseAnd()
+            private AlgoValue ParseAnd(bool eval)
             {
-                var left = ParseComparison();
+                var left = ParseComparison(eval);
                 while (Current.Kind == ExprTokenKind.And)
                 {
                     Advance();
-                    var right = ParseComparison();
-                    left = AlgoValue.FromBoolean(left.AsBool() && right.AsBool());
+                    bool leftBool = eval && left.AsBool();
+                    // Short-circuit: if left is already false, still parse tokens on right without evaluating
+                    var right = ParseComparison(eval && leftBool);
+                    if (eval)
+                        left = AlgoValue.FromBoolean(leftBool && right.AsBool());
                 }
                 return left;
             }
 
-            private AlgoValue ParseComparison()
+            private AlgoValue ParseComparison(bool eval)
             {
-                var left = ParseAdditive();
+                var left = ParseAdditive(eval);
                 while (Current.Kind == ExprTokenKind.Equal ||
                        Current.Kind == ExprTokenKind.NotEqual ||
                        Current.Kind == ExprTokenKind.Less ||
@@ -524,8 +530,9 @@ namespace AlgoDZ.Core.Expressions
                        Current.Kind == ExprTokenKind.GreaterEqual)
                 {
                     var op = Advance().Kind;
-                    var right = ParseAdditive();
-                    left = CompareValues(left, right, op);
+                    var right = ParseAdditive(eval);
+                    if (eval)
+                        left = CompareValues(left, right, op);
                 }
                 return left;
             }
@@ -571,13 +578,14 @@ namespace AlgoDZ.Core.Expressions
                 throw new ExpressionException("ERR_INVALID_COMPARISON", $"Cannot compare '{left.Type}' and '{right.Type}'.", left.Type, right.Type);
             }
 
-            private AlgoValue ParseAdditive()
+            private AlgoValue ParseAdditive(bool eval)
             {
-                var left = ParseMultiplicative();
+                var left = ParseMultiplicative(eval);
                 while (Current.Kind == ExprTokenKind.Plus || Current.Kind == ExprTokenKind.Minus)
                 {
                     var op = Advance().Kind;
-                    var right = ParseMultiplicative();
+                    var right = ParseMultiplicative(eval);
+                    if (!eval) continue;
                     if (op == ExprTokenKind.Plus)
                     {
                         if (left.Type == DataType.String || right.Type == DataType.String ||
@@ -605,16 +613,17 @@ namespace AlgoDZ.Core.Expressions
                 return left;
             }
 
-            private AlgoValue ParseMultiplicative()
+            private AlgoValue ParseMultiplicative(bool eval)
             {
-                var left = ParseUnary();
+                var left = ParseUnary(eval);
                 while (Current.Kind == ExprTokenKind.Star ||
                        Current.Kind == ExprTokenKind.Slash ||
                        Current.Kind == ExprTokenKind.Div ||
                        Current.Kind == ExprTokenKind.Mod)
                 {
                     var op = Advance().Kind;
-                    var right = ParseUnary();
+                    var right = ParseUnary(eval);
+                    if (!eval) continue;
                     switch (op)
                     {
                         case ExprTokenKind.Star:
@@ -646,35 +655,38 @@ namespace AlgoDZ.Core.Expressions
                 return left;
             }
 
-            private AlgoValue ParseUnary()
+            private AlgoValue ParseUnary(bool eval)
             {
                 if (Current.Kind == ExprTokenKind.Minus)
                 {
                     Advance();
-                    var val = ParseUnary();
+                    var val = ParseUnary(eval);
+                    if (!eval) return val;
                     if (val.Type == DataType.Integer) return AlgoValue.FromInteger(-val.AsLong());
                     return AlgoValue.FromReal(-val.AsDouble());
                 }
                 if (Current.Kind == ExprTokenKind.Plus)
                 {
                     Advance();
-                    return ParseUnary();
+                    return ParseUnary(eval);
                 }
                 if (Current.Kind == ExprTokenKind.Not)
                 {
                     Advance();
-                    return AlgoValue.FromBoolean(!ParseUnary().AsBool());
+                    var val = ParseUnary(eval);
+                    return eval ? AlgoValue.FromBoolean(!val.AsBool()) : val;
                 }
-                return ParsePower();
+                return ParsePower(eval);
             }
 
-            private AlgoValue ParsePower()
+            private AlgoValue ParsePower(bool eval)
             {
-                var left = ParsePrimary();
+                var left = ParsePrimary(eval);
                 if (Current.Kind == ExprTokenKind.Caret)
                 {
                     Advance();
-                    var right = ParseUnary();
+                    var right = ParseUnary(eval);
+                    if (!eval) return left;
                     double res = Math.Pow(left.AsDouble(), right.AsDouble());
                     if (left.Type == DataType.Integer && right.Type == DataType.Integer && right.AsLong() >= 0 && Math.Abs(res - Math.Round(res)) < 1e-9 && Math.Abs(res) < long.MaxValue)
                         return AlgoValue.FromInteger((long)Math.Round(res));
@@ -683,7 +695,7 @@ namespace AlgoDZ.Core.Expressions
                 return left;
             }
 
-            private AlgoValue ParsePrimary()
+            private AlgoValue ParsePrimary(bool eval)
             {
                 var tok = Current;
                 switch (tok.Kind)
@@ -708,7 +720,7 @@ namespace AlgoDZ.Core.Expressions
                         return AlgoValue.FromBoolean(false);
                     case ExprTokenKind.LParen:
                         Advance();
-                        var inner = ParseExpression();
+                        var inner = ParseExpression(eval);
                         if (Current.Kind != ExprTokenKind.RParen)
                             throw new ExpressionException("ERR_MISSING_RPAREN", "Missing closing parenthesis ')'.");
                         Advance();
@@ -717,8 +729,9 @@ namespace AlgoDZ.Core.Expressions
                         Advance();
                         if (Current.Kind == ExprTokenKind.LParen)
                         {
-                            return ParseFunctionCall(tok.Text);
+                            return ParseFunctionCall(tok.Text, eval);
                         }
+                        if (!eval) return AlgoValue.FromBoolean(false);
                         var val = _lookup(tok.Text);
                         if (val == null)
                             throw new ExpressionException("ERR_UNDECLARED_VAR", $"Variable '{tok.Text}' has no value or is not declared.", tok.Text);
@@ -728,22 +741,24 @@ namespace AlgoDZ.Core.Expressions
                 }
             }
 
-            private AlgoValue ParseFunctionCall(string funcName)
+            private AlgoValue ParseFunctionCall(string funcName, bool eval)
             {
                 Advance(); // '('
                 var args = new List<AlgoValue>();
                 if (Current.Kind != ExprTokenKind.RParen)
                 {
-                    args.Add(ParseExpression());
+                    args.Add(ParseExpression(eval));
                     while (Current.Kind == ExprTokenKind.Comma)
                     {
                         Advance();
-                        args.Add(ParseExpression());
+                        args.Add(ParseExpression(eval));
                     }
                 }
                 if (Current.Kind != ExprTokenKind.RParen)
                     throw new ExpressionException("ERR_MISSING_RPAREN", "Missing closing parenthesis ')'.");
                 Advance();
+
+                if (!eval) return AlgoValue.FromReal(0);
 
                 string lower = funcName.ToLowerInvariant();
                 switch (lower)
@@ -920,7 +935,7 @@ namespace AlgoDZ.Core.Expressions
                     var right = ParseUnary();
                     RequireNum(left);
                     RequireNum(right);
-                    return (left == DataType.Real || right == DataType.Real) ? DataType.Real : DataType.Real;
+                    return (left == DataType.Integer && right == DataType.Integer) ? DataType.Integer : DataType.Real;
                 }
                 return left;
             }

@@ -887,6 +887,23 @@ namespace AlgoDZ.App.Views.TextualEditor
             }
         }
 
+        public bool SyncFromFreeTextIfActive()
+        {
+            if (_modeTabs.SelectedItem != _freeTextTab || _document == null) return true;
+            var res = AlgorithmParser.Parse(_freeTextBox.Text, ProjectMode.Textual);
+            ParseDiagnosticsReported?.Invoke(res.Diagnostics);
+            if (!res.Success) return false;
+
+            _document.Name = res.Document.Name;
+            _document.Constants = res.Document.Constants;
+            _document.Variables = res.Document.Variables;
+            _document.Statements = res.Document.Statements;
+            _algoNameBox.Text = _document.Name;
+            RefreshDeclarationsPanel();
+            RefreshCodeDisplay();
+            return true;
+        }
+
         private void ApplyFreeTextCode()
         {
             var res = AlgorithmParser.Parse(_freeTextBox.Text, ProjectMode.Textual);

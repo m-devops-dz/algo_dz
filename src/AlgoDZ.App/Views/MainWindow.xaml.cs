@@ -529,6 +529,7 @@ namespace AlgoDZ.App.Views
 
         private void SaveToPath(string path)
         {
+            if (_document.Mode == ProjectMode.Textual && !_textualEditor.SyncFromFreeTextIfActive()) return;
             try
             {
                 ProjectSerializer.SaveToFile(path, _document);
@@ -585,6 +586,7 @@ namespace AlgoDZ.App.Views
             StopExecution();
             if (_document.Mode == ProjectMode.Flowchart)
             {
+                NormalizeEmptyElseFlags(_document.Statements);
                 var inferred = TypeChecker.InferVariablesFromFlowchart(_document);
                 if (inferred.Count > 0)
                 {
@@ -596,6 +598,7 @@ namespace AlgoDZ.App.Views
             }
             else
             {
+                if (!_textualEditor.SyncFromFreeTextIfActive()) return;
                 _document.Mode = ProjectMode.Flowchart;
             }
 
@@ -604,9 +607,32 @@ namespace AlgoDZ.App.Views
             UpdateModeUi();
         }
 
+        private static void NormalizeEmptyElseFlags(List<StatementNode> list)
+        {
+            foreach (var stmt in list)
+            {
+                if (stmt is IfStatement ifs)
+                {
+                    ifs.HasElse = ifs.ElseBranch.Count > 0;
+                    NormalizeEmptyElseFlags(ifs.ThenBranch);
+                    NormalizeEmptyElseFlags(ifs.ElseBranch);
+                }
+                else if (stmt is ForStatement fors)
+                {
+                    NormalizeEmptyElseFlags(fors.Body);
+                }
+                else if (stmt is WhileStatement whiles)
+                {
+                    NormalizeEmptyElseFlags(whiles.Body);
+                }
+            }
+        }
+
         // Validation & Execution
         private bool RunStaticCheck()
         {
+            if (_document.Mode == ProjectMode.Textual && !_textualEditor.SyncFromFreeTextIfActive())
+                return false;
             var diags = TypeChecker.Validate(_document);
             ShowDiagnostics(diags);
             return !diags.Any(d => d.Severity == DiagnosticSeverity.Error);

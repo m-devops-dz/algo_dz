@@ -17,16 +17,16 @@ namespace AlgoDZ.Core.Syntax
 
     public static class AlgorithmParser
     {
-        private static readonly Regex HeaderRegex = new Regex(@"^(?:algorithm|algorithme)\s+([A-Za-z_][A-Za-z0-9_]*)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex ConstRegex = new Regex(@"^const\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*([A-Za-zÀ-ÿ]+)\s*)?(?:=|:=|←)\s*(.+?)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex VarRegex = new Regex(@"^(?:var|variables?)\s+(.+?)\s*:\s*([A-Za-zÀ-ÿ\s]+?)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex BareVarDeclRegex = new Regex(@"^([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)\s*:\s*([A-Za-zÀ-ÿ\s]+?)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex ReadRegex = new Regex(@"^(?:read|lire)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex HeaderRegex = new Regex(@"^(?:algorithm|algorithme)\s+([\p{L}_][\p{L}\p{Nd}_]*)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex ConstRegex = new Regex(@"^const\s+([\p{L}_][\p{L}\p{Nd}_]*)\s*(?::\s*([\p{L}]+)\s*)?(?:=|:=|←)\s*(.+?)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex VarRegex = new Regex(@"^(?:var|variables?)\s+(.+?)\s*:\s*([\p{L}\s]+?)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex BareVarDeclRegex = new Regex(@"^([\p{L}_][\p{L}\p{Nd}_]*(?:\s*,\s*[\p{L}_][\p{L}\p{Nd}_]*)*)\s*:\s*([\p{L}\s]+?)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex ReadRegex = new Regex(@"^(?:read|lire)\s*\(\s*([\p{L}_][\p{L}\p{Nd}_]*)\s*\)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex WriteRegex = new Regex(@"^(?:write|ecrire|écrire|afficher)\s*\((.*)\)\s*;?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex IfRegex = new Regex(@"^(?:if|si)\s+(.+?)\s+(?:then|alors)\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex WhileRegex = new Regex(@"^(?:while|tantque|tant\s+que)\s+(.+?)\s+(?:do|faire)\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex ForRegex = new Regex(@"^(?:for|pour)\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:from|de|:=|=|←)\s+(.+?)\s+(?:to|à|a)\s+(.+?)(?:\s+(?:step|pas)\s+(.+?))?\s+(?:do|faire)\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex AssignRegex = new Regex(@"^([A-Za-z_][A-Za-z0-9_]*)\s*(?:←|:=|=)\s*(.+?)\s*;?$", RegexOptions.Compiled);
+        private static readonly Regex ForRegex = new Regex(@"^(?:for|pour)\s+([\p{L}_][\p{L}\p{Nd}_]*)\s+(?:from|de|:=|=|←)\s+(.+?)\s+(?:to|à|a)\s+(.+?)(?:\s+(?:step|pas)\s+(.+?))?\s+(?:do|faire)\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex AssignRegex = new Regex(@"^([\p{L}_][\p{L}\p{Nd}_]*)\s*(?:←|:=|=)\s*(.+?)\s*;?$", RegexOptions.Compiled);
 
         public static ParseResult Parse(string source, ProjectMode mode = ProjectMode.Textual)
         {

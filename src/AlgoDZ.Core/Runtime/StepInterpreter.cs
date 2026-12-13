@@ -54,9 +54,9 @@ namespace AlgoDZ.Core.Runtime
         private readonly AssignmentOperator _assignOp;
         private readonly bool _strictTyping;
         private readonly Stack<BlockFrame> _frames = new Stack<BlockFrame>();
-        private readonly Dictionary<string, AlgoValue> _values = new Dictionary<string, AlgoValue>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, DataType> _declaredTypes = new Dictionary<string, DataType>(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> _constants = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, AlgoValue> _values = new Dictionary<string, AlgoValue>(StringComparer.Ordinal);
+        private readonly Dictionary<string, DataType> _declaredTypes = new Dictionary<string, DataType>(StringComparer.Ordinal);
+        private readonly HashSet<string> _constants = new HashSet<string>(StringComparer.Ordinal);
         private readonly List<string> _variableOrder = new List<string>();
 
         private ReadStatement _pendingRead;
@@ -106,7 +106,7 @@ namespace AlgoDZ.Core.Runtime
                     _declaredTypes[c.Name] = c.Type;
                     _values[c.Name] = val;
                     _constants.Add(c.Name);
-                    if (!_variableOrder.Contains(c.Name, StringComparer.OrdinalIgnoreCase))
+                    if (!_variableOrder.Contains(c.Name, StringComparer.Ordinal))
                         _variableOrder.Add(c.Name);
                 }
 
@@ -114,7 +114,7 @@ namespace AlgoDZ.Core.Runtime
                 {
                     if (string.IsNullOrWhiteSpace(v.Name)) continue;
                     _declaredTypes[v.Name] = v.Type;
-                    if (!_variableOrder.Contains(v.Name, StringComparer.OrdinalIgnoreCase))
+                    if (!_variableOrder.Contains(v.Name, StringComparer.Ordinal))
                         _variableOrder.Add(v.Name);
                 }
 
@@ -211,17 +211,24 @@ namespace AlgoDZ.Core.Runtime
                         {
                             var curVal = _values[frame.ForOwner.VariableName];
                             double nextNum = curVal.AsDouble() + frame.ForStep;
-                            AlgoValue nextVal = frame.ForIsInteger
-                                ? AlgoValue.FromInteger((long)Math.Round(nextNum))
-                                : AlgoValue.FromReal(nextNum);
-                            SetVariable(frame.ForOwner.VariableName, nextVal, frame.ForOwner.Id);
-
                             bool keepGoing = frame.ForStep >= 0
                                 ? nextNum <= frame.ForEnd + 1e-12
                                 : nextNum >= frame.ForEnd - 1e-12;
 
                             if (keepGoing)
                             {
+                                AlgoValue nextVal = frame.ForIsInteger
+                                    ? AlgoValue.FromInteger((long)Math.Round(nextNum))
+                                    : AlgoValue.FromReal(nextNum);
+                                SetVariable(frame.ForOwner.VariableName, nextVal, frame.ForOwner.Id);
+                                Trace.Add(new TraceEntry
+                                {
+                                    StepNumber = StepCount,
+                                    StatementId = frame.ForOwner.Id,
+                                    Action = AlgorithmFormatter.FormatSingleLine(frame.ForOwner, _keywordLanguage, _assignOp),
+                                    VariableName = frame.ForOwner.VariableName,
+                                    NewValue = nextVal.ToDisplayString(_keywordLanguage)
+                                });
                                 frame.NextIndex = 0;
                                 State = ExecutionState.Paused;
                                 PeekNextActiveStatement();
@@ -488,7 +495,7 @@ namespace AlgoDZ.Core.Runtime
             }
             else
             {
-                if (!_variableOrder.Contains(name, StringComparer.OrdinalIgnoreCase))
+                if (!_variableOrder.Contains(name, StringComparer.Ordinal))
                     _variableOrder.Add(name);
             }
             _values[name] = value;
