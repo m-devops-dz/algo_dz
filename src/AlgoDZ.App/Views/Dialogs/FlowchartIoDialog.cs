@@ -25,6 +25,7 @@ namespace AlgoDZ.App.Views.Dialogs
         private readonly ObservableCollection<string> _writeItems = new ObservableCollection<string>();
         private readonly ListBox _writeListBox;
         private readonly TextBox _writeInputBox;
+        private readonly CheckBox _writeAddNewLineCheck;
         private readonly List<string> _availableVars;
 
         public StatementNode ResultStatement { get; private set; }
@@ -202,6 +203,15 @@ namespace AlgoDZ.App.Views.Dialogs
                 _writePanel.Children.Add(chips);
             }
 
+            _writeAddNewLineCheck = new CheckBox
+            {
+                Content = loc["LblAddNewLine"],
+                IsChecked = true,
+                Margin = new Thickness(0, 8, 0, 0),
+                FontSize = 13
+            };
+            _writePanel.Children.Add(_writeAddNewLineCheck);
+
             root.Children.Add(_writePanel);
 
             _readRadio.Checked += (s, e) =>
@@ -253,7 +263,11 @@ namespace AlgoDZ.App.Views.Dialogs
                     if (!string.IsNullOrWhiteSpace(_writeInputBox.Text))
                         _writeItems.Add(_writeInputBox.Text.Trim());
                     if (_writeItems.Count == 0) return;
-                    ResultStatement = new WriteStatement { Expressions = _writeItems.ToList() };
+                    ResultStatement = new WriteStatement
+                    {
+                        Expressions = _writeItems.ToList(),
+                        AddNewLine = _writeAddNewLineCheck.IsChecked == true
+                    };
                     DialogResult = true;
                 }
             };

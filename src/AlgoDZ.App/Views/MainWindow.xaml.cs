@@ -35,6 +35,7 @@ namespace AlgoDZ.App.Views
 
         private StepInterpreter _interpreter;
         private bool _isRunningContinuous;
+        private bool _consoleInlineOpen;
         private Point _paletteDragStart;
         private string _paletteDragTag;
 
@@ -695,9 +696,10 @@ namespace AlgoDZ.App.Views
             if (!RunStaticCheck()) return false;
 
             ConsoleOutputBox.Clear();
+            _consoleInlineOpen = false;
             AppendConsole(LocalizationService.Instance["MsgExecStarted"]);
             _interpreter = new StepInterpreter(_document, _keywordLanguage, _assignOp);
-            _interpreter.OutputAppended += line => AppendConsole(line);
+            _interpreter.OutputWritten += (text, addNewLine) => AppendConsoleWrite(text, addNewLine);
             RefreshDebugUi();
             return true;
         }
@@ -718,15 +720,7 @@ namespace AlgoDZ.App.Views
 
             if (_interpreter.State == ExecutionState.WaitingForInput)
             {
-                if (_interpreter.PendingInputType == DataType.Unknown)
-                {
-                    LblInputPrompt.Text = string.Format(loc["PromptEnterValueNoType"], _interpreter.PendingInputVariable);
-                }
-                else
-                {
-                    string typeStr = kw.FormatType(_interpreter.PendingInputType);
-                    LblInputPrompt.Text = string.Format(loc["PromptEnterValue"], _interpreter.PendingInputVariable, typeStr);
-                }
+                LblInputPrompt.Text = string.Format(loc["PromptEnterValueNoType"], "\u200E" + _interpreter.PendingInputVariable + "\u200E");
                 InputBarBorder.Visibility = Visibility.Visible;
                 TxtConsoleInput.Clear();
                 TxtConsoleInput.Focus();
@@ -824,6 +818,16 @@ namespace AlgoDZ.App.Views
             if (!string.IsNullOrEmpty(ConsoleOutputBox.Text))
                 ConsoleOutputBox.AppendText(Environment.NewLine);
             ConsoleOutputBox.AppendText(text);
+            _consoleInlineOpen = false;
+            ConsoleOutputBox.ScrollToEnd();
+        }
+
+        private void AppendConsoleWrite(string text, bool addNewLine)
+        {
+            if (!_consoleInlineOpen && !string.IsNullOrEmpty(ConsoleOutputBox.Text))
+                ConsoleOutputBox.AppendText(Environment.NewLine);
+            ConsoleOutputBox.AppendText(text);
+            _consoleInlineOpen = !addNewLine;
             ConsoleOutputBox.ScrollToEnd();
         }
 

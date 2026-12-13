@@ -110,6 +110,7 @@ namespace AlgoDZ.Core.Serialization
                     break;
                 case WriteStatement w:
                     dict["expressions"] = w.Expressions;
+                    dict["addNewLine"] = w.AddNewLine;
                     break;
                 case AssignStatement a:
                     dict["variableName"] = a.VariableName;
@@ -160,7 +161,8 @@ namespace AlgoDZ.Core.Serialization
                         {
                             foreach (var e in el) exprs.Add(e?.ToString() ?? "");
                         }
-                        result.Add(new WriteStatement { Id = id, Expressions = exprs });
+                        bool addNewLine = !item.TryGetValue("addNewLine", out var anl) || !(anl is bool anlb) || anlb;
+                        result.Add(new WriteStatement { Id = id, Expressions = exprs, AddNewLine = addNewLine });
                         break;
                     case StatementKind.Assign:
                         result.Add(new AssignStatement

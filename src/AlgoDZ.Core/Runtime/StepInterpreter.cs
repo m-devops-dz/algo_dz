@@ -92,6 +92,7 @@ namespace AlgoDZ.Core.Runtime
         private readonly HashSet<string> _lastStepEdges = new HashSet<string>();
 
         private ReadStatement _pendingRead;
+        private bool _currentLineOpen;
 
         public ExecutionState State { get; private set; } = ExecutionState.Ready;
         public string ActiveStatementId { get; private set; }
@@ -104,6 +105,7 @@ namespace AlgoDZ.Core.Runtime
         public DiagnosticMessage LastError { get; private set; }
 
         public event Action<string> OutputAppended;
+        public event Action<string, bool> OutputWritten;
 
         public StepInterpreter(AlgorithmDocument document, KeywordLanguage keywordLanguage = KeywordLanguage.English, AssignmentOperator assignOp = AssignmentOperator.Equals)
         {
@@ -128,6 +130,7 @@ namespace AlgoDZ.Core.Runtime
             _lastStepEdges.Clear();
             LastError = null;
             _pendingRead = null;
+            _currentLineOpen = false;
             StepCount = 0;
             ActiveStatementId = null;
 
@@ -342,8 +345,13 @@ namespace AlgoDZ.Core.Runtime
                                 parts.Add(val.ToDisplayString(_keywordLanguage));
                             }
                             string line = string.Concat(parts);
-                            OutputLines.Add(line);
+                            if (_currentLineOpen && OutputLines.Count > 0)
+                                OutputLines[OutputLines.Count - 1] += line;
+                            else
+                                OutputLines.Add(line);
+                            _currentLineOpen = !w.AddNewLine;
                             OutputAppended?.Invoke(line);
+                            OutputWritten?.Invoke(line, w.AddNewLine);
                             Trace.Add(new TraceEntry
                             {
                                 StepNumber = StepCount,

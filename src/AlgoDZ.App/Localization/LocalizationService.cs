@@ -189,6 +189,7 @@ namespace AlgoDZ.App.Localization
             ["LblExpression"] = new Entry("التعبير / القيمة:", "Expression / Valeur :", "Expression / Value:"),
             ["LblCondition"] = new Entry("الشرط:", "Condition :", "Condition:"),
             ["LblHasElse"] = new Entry("تضمين فرع «وإلا» (Else / Sinon)", "Inclure la branche Sinon (Else)", "Include Else branch"),
+            ["LblAddNewLine"] = new Entry("إضافة سطر جديد (العودة إلى السطر)", "Ajouter un retour à la ligne", "Add a new line"),
             ["LblStartVal"] = new Entry("القيمة الابتدائية (من):", "Valeur initiale (de) :", "Start value (from):"),
             ["LblEndVal"] = new Entry("القيمة النهائية (إلى):", "Valeur finale (à) :", "End value (to):"),
             ["LblStepVal"] = new Entry("الخطوة (اختياري، الافتراضي 1):", "Pas (optionnel, défaut 1) :", "Step (optional, default 1):"),

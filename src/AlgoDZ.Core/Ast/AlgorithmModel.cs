@@ -97,11 +97,13 @@ namespace AlgoDZ.Core.Ast
     {
         public override StatementKind Kind => StatementKind.Write;
         public List<string> Expressions { get; set; } = new List<string>();
+        public bool AddNewLine { get; set; } = true;
 
         public override StatementNode Clone() => new WriteStatement
         {
             Id = Guid.NewGuid().ToString("N"),
-            Expressions = new List<string>(Expressions)
+            Expressions = new List<string>(Expressions),
+            AddNewLine = AddNewLine
         };
     }
 

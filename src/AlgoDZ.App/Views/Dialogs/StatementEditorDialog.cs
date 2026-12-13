@@ -29,6 +29,7 @@ namespace AlgoDZ.App.Views.Dialogs
         private ObservableCollection<string> _writeItems;
         private ListBox _writeListBox;
         private TextBox _writeInputBox;
+        private CheckBox _addNewLineCheck;
 
         public StatementEditorDialog(StatementNode statement, IEnumerable<string> availableVars, KeywordLanguage kwLang, bool allowFreeVarNames)
         {
@@ -403,6 +404,15 @@ namespace AlgoDZ.App.Views.Dialogs
 
             root.Children.Add(inputRow);
             root.Children.Add(CreateQuickInsertBar(includeLogic: false, loc));
+
+            _addNewLineCheck = new CheckBox
+            {
+                Content = loc["LblAddNewLine"],
+                IsChecked = w.AddNewLine,
+                Margin = new Thickness(0, 8, 0, 0),
+                FontSize = 13
+            };
+            root.Children.Add(_addNewLineCheck);
         }
 
         private void BuildCommentUi(StackPanel root, CommentStatement c, LocalizationService loc)
@@ -481,6 +491,7 @@ namespace AlgoDZ.App.Views.Dialogs
                     }
                     if (_writeItems.Count == 0) return false;
                     w.Expressions = _writeItems.ToList();
+                    w.AddNewLine = _addNewLineCheck.IsChecked == true;
                     return true;
 
                 case CommentStatement c:

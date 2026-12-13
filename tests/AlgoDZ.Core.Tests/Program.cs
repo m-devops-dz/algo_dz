@@ -39,6 +39,7 @@ namespace AlgoDZ.Core.Tests
             RunTest("Curriculum_12_EvenNumbersUnder50_Step2", TestEvenNumbersUnder50);
             RunTest("FlowchartPathTracking_IfElseAndLoops", TestFlowchartPathTracking);
             RunTest("IdentifierValidation_CurriculumRules", TestIdentifierValidation);
+            RunTest("WriteStatement_AddNewLine_RuntimeAndSerialization", TestWriteAddNewLine);
 
             Console.WriteLine($"\nSummary: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -580,6 +581,33 @@ end";
             badFlow.Statements.Add(new AssignStatement { VariableName = "my var", Expression = "5" });
             var flowDiags = TypeChecker.Validate(badFlow);
             Assert(flowDiags.Count(d => d.Code == "TC_INVALID_NAME") == 2, "TypeChecker should reject invalid variable names in Flowchart mode");
+        }
+
+        private static void TestWriteAddNewLine()
+        {
+            var doc = new AlgorithmDocument { Name = "write_nl", Mode = ProjectMode.Textual };
+            doc.Variables.Add(new VariableDeclaration { Name = "x", Type = DataType.Integer });
+            doc.Statements.Add(new AssignStatement { VariableName = "x", Expression = "42" });
+            doc.Statements.Add(new WriteStatement { Expressions = new List<string> { "\"x = \"" }, AddNewLine = false });
+            doc.Statements.Add(new WriteStatement { Expressions = new List<string> { "x" }, AddNewLine = true });
+            doc.Statements.Add(new WriteStatement { Expressions = new List<string> { "\"done\"" }, AddNewLine = true });
+
+            var interp = new StepInterpreter(doc);
+            var events = new List<(string Text, bool NewLine)>();
+            interp.OutputWritten += (t, nl) => events.Add((t, nl));
+            Assert(interp.RunUntilPauseOrInput() == ExecutionState.Completed, "Expected Completed");
+            Assert(interp.OutputLines.Count == 2, $"Expected 2 output lines, got {interp.OutputLines.Count}");
+            Assert(interp.OutputLines[0] == "x = 42", $"Expected 'x = 42', got '{interp.OutputLines[0]}'");
+            Assert(interp.OutputLines[1] == "done", $"Expected 'done', got '{interp.OutputLines[1]}'");
+            Assert(events.Count == 3 && !events[0].NewLine && events[1].NewLine && events[2].NewLine, "OutputWritten AddNewLine flags mismatch");
+
+            // Serialization round-trip preserves AddNewLine = false
+            string json = ProjectSerializer.Serialize(doc);
+            var restored = ProjectSerializer.Deserialize(json);
+            var w1 = (WriteStatement)restored.Statements[1];
+            var w2 = (WriteStatement)restored.Statements[2];
+            Assert(!w1.AddNewLine, "Restored first Write should have AddNewLine = false");
+            Assert(w2.AddNewLine, "Restored second Write should have AddNewLine = true");
         }
     }
 }
