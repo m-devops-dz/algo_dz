@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -31,7 +33,7 @@ namespace AlgoDZ.App.Views
         private AlgorithmDocument _document;
         private string _currentFilePath;
         private KeywordLanguage _keywordLanguage = KeywordLanguage.English;
-        private AssignmentOperator _assignOp = AssignmentOperator.Equals;
+        private AssignmentOperator _assignOp = AssignmentOperator.Arrow;
 
         private readonly TextualEditorControl _textualEditor;
         private readonly FlowchartEditorControl _flowchartEditor;
@@ -40,6 +42,11 @@ namespace AlgoDZ.App.Views
         private bool _isRunningContinuous;
         private bool _consoleInlineOpen;
         private bool _wroteDuringCurrentStep;
+        private int _runSpeedLevel = 4;
+        private readonly StringBuilder _pendingConsoleBatch = new StringBuilder();
+        private bool _isBatchingConsole;
+        private List<string> _traceColumnsSignature = new List<string>();
+        private ProjectMode? _traceColumnsMode;
         private CancellationTokenSource _runCts;
         private Point _paletteDragStart;
         private string _paletteDragTag;
@@ -55,7 +62,7 @@ namespace AlgoDZ.App.Views
             _flowchartEditor = new FlowchartEditorControl();
             _flowchartEditor.DocumentChanged += OnDocumentEdited;
 
-            // Default settings: Arabic UI + English Keywords + '=' assignment
+            // Default settings: Arabic UI + English Keywords + '←' assignment
             ComboUiLang.SelectedIndex = 0;
             ComboCodeLang.SelectedIndex = 0;
             ComboAssignOp.SelectedIndex = 0;
@@ -108,6 +115,8 @@ namespace AlgoDZ.App.Views
             LblUiLang.Text = loc["LblUiLang"];
             LblCodeLang.Text = loc["LblCodeLang"];
             LblAssignOp.Text = loc["LblAssignOp"];
+            LblSpeed.Text = loc["LblSpeed"];
+            UpdateSpeedLabel();
             LblConsoleHeader.Text = loc["ConsoleHeader"];
             LblWatchHeader.Text = loc["WatchHeader"];
             TabWatchVars.Header = loc["TabWatchVars"];
@@ -118,9 +127,6 @@ namespace AlgoDZ.App.Views
             ColWatchName.Header = loc["ColName"];
             ColWatchType.Header = loc["ColType"];
             ColWatchValue.Header = loc["ColValue"];
-            ColTraceStep.Header = loc["ColStep"];
-            ColTraceAction.Header = loc["ColAction"];
-            ColTraceVal.Header = loc["ColValue"];
 
             UpdateModeUi();
             RebuildPalette();
@@ -725,6 +731,8 @@ namespace AlgoDZ.App.Views
 
             _runCts?.Cancel();
             _runCts = null;
+            _isBatchingConsole = false;
+            _pendingConsoleBatch.Clear();
             ConsoleOutputBox.Clear();
             _consoleInlineOpen = false;
             AppendConsole(LocalizationService.Instance["MsgExecStarted"]);
@@ -734,8 +742,30 @@ namespace AlgoDZ.App.Views
                 _wroteDuringCurrentStep = true;
                 AppendConsoleWrite(text, addNewLine);
             };
+            _traceColumnsSignature.Clear();
+            _traceColumnsMode = null;
+            WatchTabControl.SelectedItem = TabTraceLog;
             RefreshDebugUi();
             return true;
+        }
+
+        private void OnSpeedChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            _runSpeedLevel = Math.Max(1, Math.Min(5, (int)Math.Round(e.NewValue)));
+            UpdateSpeedLabel();
+        }
+
+        private void UpdateSpeedLabel()
+        {
+            if (LblSpeedValue == null) return;
+            switch (_runSpeedLevel)
+            {
+                case 1: LblSpeedValue.Text = "0.25x"; break;
+                case 2: LblSpeedValue.Text = "0.5x"; break;
+                case 3: LblSpeedValue.Text = "1x"; break;
+                case 4: LblSpeedValue.Text = "4x"; break;
+                default: LblSpeedValue.Text = "Max"; break;
+            }
         }
 
         private async Task ContinueInterpreterAsync()
@@ -748,6 +778,7 @@ namespace AlgoDZ.App.Views
             _runCts = cts;
             var token = cts.Token;
 
+            int writesInBatch = 0;
             int stepsSinceYield = 0;
             try
             {
@@ -756,21 +787,44 @@ namespace AlgoDZ.App.Views
                        ReferenceEquals(_interpreter, interp) &&
                        (interp.State == ExecutionState.Ready || interp.State == ExecutionState.Paused))
                 {
+                    int speed = _runSpeedLevel;
+                    bool useBatch = speed >= 4;
+                    _isBatchingConsole = useBatch;
                     _wroteDuringCurrentStep = false;
                     interp.Step();
 
                     if (_wroteDuringCurrentStep)
                     {
-                        RefreshDebugUi();
-                        stepsSinceYield = 0;
-                        await Task.Delay(220, token);
+                        if (!useBatch)
+                        {
+                            RefreshDebugUi();
+                            stepsSinceYield = 0;
+                            int delayMs = speed == 1 ? 350 : (speed == 2 ? 150 : 35);
+                            await Task.Delay(delayMs, token);
+                        }
+                        else
+                        {
+                            writesInBatch++;
+                            int maxWritesPerTick = speed == 4 ? 15 : 120;
+                            if (writesInBatch >= maxWritesPerTick)
+                            {
+                                FlushPendingConsoleBatch();
+                                RefreshDebugUi();
+                                writesInBatch = 0;
+                                stepsSinceYield = 0;
+                                await Task.Delay(15, token);
+                            }
+                        }
                     }
                     else
                     {
                         stepsSinceYield++;
-                        if (stepsSinceYield >= 25)
+                        int maxStepsPerTick = speed >= 5 ? 250 : (speed == 4 ? 60 : 25);
+                        if (stepsSinceYield >= maxStepsPerTick)
                         {
+                            FlushPendingConsoleBatch();
                             RefreshDebugUi();
+                            writesInBatch = 0;
                             stepsSinceYield = 0;
                             await Task.Delay(15, token);
                         }
@@ -779,8 +833,13 @@ namespace AlgoDZ.App.Views
             }
             catch (TaskCanceledException)
             {
+                _isBatchingConsole = false;
+                FlushPendingConsoleBatch();
                 return;
             }
+
+            _isBatchingConsole = false;
+            FlushPendingConsoleBatch();
 
             if (!token.IsCancellationRequested && ReferenceEquals(_interpreter, interp))
             {
@@ -864,6 +923,8 @@ namespace AlgoDZ.App.Views
         {
             _runCts?.Cancel();
             _runCts = null;
+            _isBatchingConsole = false;
+            _pendingConsoleBatch.Clear();
             _interpreter = null;
             _isRunningContinuous = false;
             InputBarBorder.Visibility = Visibility.Collapsed;
@@ -888,10 +949,139 @@ namespace AlgoDZ.App.Views
                 }).ToList();
 
             // Keep TraceGrid snappy even during very long / infinite loops
-            int traceCount = _interpreter.Trace.Count;
-            TraceGrid.ItemsSource = traceCount > 300
-                ? _interpreter.Trace.Skip(traceCount - 300).ToList()
-                : _interpreter.Trace.ToList();
+            RefreshTraceGrid();
+        }
+
+        private sealed class TraceCellData
+        {
+            public string Text { get; set; }
+            public Brush Background { get; set; }
+            public Brush Foreground { get; set; }
+            public FontWeight FontWeight { get; set; }
+        }
+
+        private sealed class TraceRowData
+        {
+            public int StepNumber { get; set; }
+            public string LineLabel { get; set; }
+            public List<TraceCellData> Cells { get; set; } = new List<TraceCellData>();
+        }
+
+        private static readonly Brush TraceChangedBg = new SolidColorBrush(Color.FromRgb(220, 252, 231));
+        private static readonly Brush TraceChangedFg = new SolidColorBrush(Color.FromRgb(22, 101, 52));
+        private static readonly Brush TraceNormalFg = new SolidColorBrush(Color.FromRgb(30, 41, 59));
+
+        private void EnsureTraceGridColumns(List<string> varNames, ProjectMode mode)
+        {
+            bool sameCols = _traceColumnsMode == mode &&
+                            _traceColumnsSignature.Count == varNames.Count &&
+                            _traceColumnsSignature.SequenceEqual(varNames, StringComparer.OrdinalIgnoreCase);
+            if (sameCols && TraceGrid.Columns.Count > 0) return;
+
+            _traceColumnsSignature = new List<string>(varNames);
+            _traceColumnsMode = mode;
+            TraceGrid.Columns.Clear();
+
+            var centerTextStyle = new Style(typeof(TextBlock));
+            centerTextStyle.Setters.Add(new Setter(TextBlock.HorizontalAlignmentProperty, HorizontalAlignment.Center));
+            centerTextStyle.Setters.Add(new Setter(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center));
+            centerTextStyle.Setters.Add(new Setter(TextBlock.PaddingProperty, new Thickness(4, 2, 4, 2)));
+
+            var headerCenterStyle = new Style(typeof(DataGridColumnHeader));
+            headerCenterStyle.Setters.Add(new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Center));
+            headerCenterStyle.Setters.Add(new Setter(FontWeightProperty, FontWeights.Bold));
+
+            TraceGrid.Columns.Add(new DataGridTextColumn
+            {
+                Header = "#",
+                Binding = new Binding("StepNumber"),
+                Width = new DataGridLength(36),
+                ElementStyle = centerTextStyle,
+                HeaderStyle = headerCenterStyle
+            });
+
+            TraceGrid.Columns.Add(new DataGridTextColumn
+            {
+                Header = mode == ProjectMode.Textual ? "L" : LocalizationService.Instance["ColAction"],
+                Binding = new Binding("LineLabel"),
+                Width = mode == ProjectMode.Textual ? new DataGridLength(40) : new DataGridLength(96),
+                ElementStyle = centerTextStyle,
+                HeaderStyle = headerCenterStyle
+            });
+
+            for (int i = 0; i < varNames.Count; i++)
+            {
+                int colIndex = i;
+                var borderFactory = new FrameworkElementFactory(typeof(Border));
+                borderFactory.SetBinding(Border.BackgroundProperty, new Binding($"Cells[{colIndex}].Background"));
+                borderFactory.SetValue(Border.PaddingProperty, new Thickness(4, 2, 4, 2));
+
+                var textFactory = new FrameworkElementFactory(typeof(TextBlock));
+                textFactory.SetBinding(TextBlock.TextProperty, new Binding($"Cells[{colIndex}].Text"));
+                textFactory.SetBinding(TextBlock.ForegroundProperty, new Binding($"Cells[{colIndex}].Foreground"));
+                textFactory.SetBinding(TextBlock.FontWeightProperty, new Binding($"Cells[{colIndex}].FontWeight"));
+                textFactory.SetValue(TextBlock.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+                textFactory.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
+                borderFactory.AppendChild(textFactory);
+
+                var template = new DataTemplate { VisualTree = borderFactory };
+                TraceGrid.Columns.Add(new DataGridTemplateColumn
+                {
+                    Header = varNames[i],
+                    CellTemplate = template,
+                    MinWidth = 48,
+                    Width = new DataGridLength(1, DataGridLengthUnitType.Star),
+                    HeaderStyle = headerCenterStyle
+                });
+            }
+        }
+
+        private void RefreshTraceGrid()
+        {
+            if (_interpreter == null || _document == null) return;
+
+            var varNames = _interpreter.GetTrackedVariableNames();
+            EnsureTraceGridColumns(varNames, _document.Mode);
+
+            int total = _interpreter.Trace.Count;
+            var entries = total > 300
+                ? _interpreter.Trace.Skip(total - 300).ToList()
+                : _interpreter.Trace;
+
+            var rows = new List<TraceRowData>(entries.Count);
+            foreach (var e in entries)
+            {
+                var row = new TraceRowData
+                {
+                    StepNumber = e.StepNumber,
+                    LineLabel = _document.Mode == ProjectMode.Textual
+                        ? (e.LineNumber.HasValue ? e.LineNumber.Value.ToString() : "")
+                        : (e.FlowchartLabel ?? e.Action ?? "")
+                };
+
+                foreach (var vName in varNames)
+                {
+                    string val = null;
+                    bool hasVal = e.VariableSnapshot != null && e.VariableSnapshot.TryGetValue(vName, out val);
+                    bool changed = !string.IsNullOrEmpty(e.VariableName) &&
+                                   e.VariableName.Equals(vName, StringComparison.OrdinalIgnoreCase);
+
+                    row.Cells.Add(new TraceCellData
+                    {
+                        Text = hasVal ? val : string.Empty,
+                        Background = changed ? TraceChangedBg : Brushes.Transparent,
+                        Foreground = changed ? TraceChangedFg : TraceNormalFg,
+                        FontWeight = changed ? FontWeights.Bold : FontWeights.Normal
+                    });
+                }
+                rows.Add(row);
+            }
+
+            TraceGrid.ItemsSource = rows;
+            if (rows.Count > 0)
+            {
+                TraceGrid.ScrollIntoView(rows[rows.Count - 1]);
+            }
         }
 
         private void HighlightActive(string stmtId)
@@ -902,6 +1092,7 @@ namespace AlgoDZ.App.Views
 
         private void AppendConsole(string text)
         {
+            FlushPendingConsoleBatch();
             if (!string.IsNullOrEmpty(ConsoleOutputBox.Text))
                 ConsoleOutputBox.AppendText(Environment.NewLine);
             ConsoleOutputBox.AppendText(text);
@@ -911,6 +1102,16 @@ namespace AlgoDZ.App.Views
 
         private void AppendConsoleWrite(string text, bool addNewLine)
         {
+            if (_isBatchingConsole)
+            {
+                bool hasExisting = _pendingConsoleBatch.Length > 0 || !string.IsNullOrEmpty(ConsoleOutputBox.Text);
+                if (!_consoleInlineOpen && hasExisting)
+                    _pendingConsoleBatch.Append(Environment.NewLine);
+                _pendingConsoleBatch.Append(text);
+                _consoleInlineOpen = !addNewLine;
+                return;
+            }
+
             if (ConsoleOutputBox.Text.Length > 40000)
             {
                 ConsoleOutputBox.Text = ConsoleOutputBox.Text.Substring(ConsoleOutputBox.Text.Length - 20000);
@@ -922,14 +1123,97 @@ namespace AlgoDZ.App.Views
             ConsoleOutputBox.ScrollToEnd();
         }
 
+        private void FlushPendingConsoleBatch()
+        {
+            if (_pendingConsoleBatch.Length == 0) return;
+            string chunk = _pendingConsoleBatch.ToString();
+            _pendingConsoleBatch.Clear();
+            if (ConsoleOutputBox.Text.Length + chunk.Length > 40000)
+            {
+                string combined = ConsoleOutputBox.Text + chunk;
+                ConsoleOutputBox.Text = combined.Length > 20000
+                    ? combined.Substring(combined.Length - 20000)
+                    : combined;
+            }
+            else
+            {
+                ConsoleOutputBox.AppendText(chunk);
+            }
+            ConsoleOutputBox.ScrollToEnd();
+        }
+
         private void ShowDiagnostics(List<DiagnosticMessage> diagnostics)
         {
             var loc = LocalizationService.Instance;
             DiagnosticsList.Items.Clear();
+
+            // Resolve missing line numbers from StatementId in Textual mode
+            Dictionary<string, int> stmtLineMap = null;
+            if (_document != null && _document.Mode == ProjectMode.Textual)
+            {
+                stmtLineMap = new Dictionary<string, int>();
+                foreach (var fl in AlgorithmFormatter.FormatLines(_document, _keywordLanguage, _assignOp))
+                {
+                    if (!string.IsNullOrEmpty(fl.StatementId) && !stmtLineMap.ContainsKey(fl.StatementId))
+                    {
+                        stmtLineMap[fl.StatementId] = fl.LineNumber;
+                    }
+                }
+            }
+
+            string firstErrorStmtId = null;
             foreach (var d in diagnostics)
             {
+                if (!d.LineNumber.HasValue && !string.IsNullOrEmpty(d.StatementId) &&
+                    stmtLineMap != null && stmtLineMap.TryGetValue(d.StatementId, out int ln))
+                {
+                    d.LineNumber = ln;
+                }
+                if (firstErrorStmtId == null && d.Severity == DiagnosticSeverity.Error && !string.IsNullOrEmpty(d.StatementId))
+                {
+                    firstErrorStmtId = d.StatementId;
+                }
+
                 string icon = d.Severity == DiagnosticSeverity.Error ? "✖ " : "⚠ ";
-                DiagnosticsList.Items.Add(icon + loc.FormatDiagnostic(d));
+                var item = new ListBoxItem
+                {
+                    Content = icon + loc.FormatDiagnostic(d),
+                    Tag = d,
+                    Foreground = d.Severity == DiagnosticSeverity.Error
+                        ? new SolidColorBrush(Color.FromRgb(185, 28, 28))
+                        : new SolidColorBrush(Color.FromRgb(180, 83, 9)),
+                    Cursor = !string.IsNullOrEmpty(d.StatementId) ? Cursors.Hand : Cursors.Arrow
+                };
+                DiagnosticsList.Items.Add(item);
+            }
+
+            if (_document != null && _document.Mode == ProjectMode.Textual)
+            {
+                _textualEditor.HighlightErrorStatement(firstErrorStmtId);
+            }
+            else if (_document != null && _document.Mode == ProjectMode.Flowchart && !string.IsNullOrEmpty(firstErrorStmtId))
+            {
+                _flowchartEditor.HighlightDebugStatement(firstErrorStmtId);
+            }
+        }
+
+        private void OnDiagnosticSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (DiagnosticsList.SelectedItem is ListBoxItem item && item.Tag is DiagnosticMessage d && !string.IsNullOrEmpty(d.StatementId))
+            {
+                if (_document != null && _document.Mode == ProjectMode.Textual)
+                    _textualEditor.HighlightErrorStatement(d.StatementId);
+                else if (_document != null && _document.Mode == ProjectMode.Flowchart)
+                    _flowchartEditor.HighlightDebugStatement(d.StatementId);
+            }
+        }
+
+        private void OnDiagnosticDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            if (DiagnosticsList.SelectedItem is ListBoxItem item && item.Tag is DiagnosticMessage d && !string.IsNullOrEmpty(d.StatementId))
+            {
+                if (_document != null && _document.Mode == ProjectMode.Textual)
+                    _textualEditor.EditStatementById(d.StatementId);
             }
         }
     }

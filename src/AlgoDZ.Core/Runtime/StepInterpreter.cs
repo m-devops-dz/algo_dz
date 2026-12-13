@@ -29,10 +29,13 @@ namespace AlgoDZ.Core.Runtime
     public sealed class TraceEntry
     {
         public int StepNumber { get; set; }
+        public int? LineNumber { get; set; }
         public string StatementId { get; set; }
         public string Action { get; set; }
+        public string FlowchartLabel { get; set; }
         public string VariableName { get; set; }
         public string NewValue { get; set; }
+        public Dictionary<string, string> VariableSnapshot { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     }
 
     public static class FlowPathKeys
@@ -87,6 +90,7 @@ namespace AlgoDZ.Core.Runtime
         private readonly Dictionary<string, DataType> _declaredTypes = new Dictionary<string, DataType>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _constants = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _variableOrder = new List<string>();
+        private readonly Dictionary<string, int> _statementLineMap = new Dictionary<string, int>();
         private readonly HashSet<string> _visitedStatements = new HashSet<string>();
         private readonly HashSet<string> _visitedEdges = new HashSet<string>();
         private readonly HashSet<string> _lastStepEdges = new HashSet<string>();
@@ -102,6 +106,7 @@ namespace AlgoDZ.Core.Runtime
         public int MaxSteps { get; set; } = 100000;
         public List<string> OutputLines { get; } = new List<string>();
         public List<TraceEntry> Trace { get; } = new List<TraceEntry>();
+        public List<string> GetTrackedVariableNames() => _variableOrder.Where(n => !_constants.Contains(n)).ToList();
         public DiagnosticMessage LastError { get; private set; }
 
         public event Action<string> OutputAppended;
@@ -123,8 +128,21 @@ namespace AlgoDZ.Core.Runtime
             _declaredTypes.Clear();
             _constants.Clear();
             _variableOrder.Clear();
+            _statementLineMap.Clear();
             OutputLines.Clear();
             Trace.Clear();
+
+            // Build StatementId -> LineNumber map for textual mode trace table
+            if (_document.Mode == ProjectMode.Textual)
+            {
+                foreach (var fl in AlgorithmFormatter.FormatLines(_document, _keywordLanguage, _assignOp))
+                {
+                    if (!string.IsNullOrEmpty(fl.StatementId) && !_statementLineMap.ContainsKey(fl.StatementId))
+                    {
+                        _statementLineMap[fl.StatementId] = fl.LineNumber;
+                    }
+                }
+            }
             _visitedStatements.Clear();
             _visitedEdges.Clear();
             _lastStepEdges.Clear();
@@ -237,6 +255,7 @@ namespace AlgoDZ.Core.Runtime
                         try
                         {
                             var condVal = ExpressionEngine.Evaluate(frame.WhileOwner.Condition, LookupRuntimeValue);
+                            RecordTrace(frame.WhileOwner, "?", AlgoValue.FromBoolean(condVal.AsBool()).ToDisplayString(_keywordLanguage));
                             _visitedStatements.Add(frame.WhileOwner.Id);
                             if (condVal.AsBool())
                             {
@@ -281,14 +300,7 @@ namespace AlgoDZ.Core.Runtime
                                     ? AlgoValue.FromInteger((long)Math.Round(nextNum))
                                     : AlgoValue.FromReal(nextNum);
                                 SetVariable(frame.ForOwner.VariableName, nextVal, frame.ForOwner.Id);
-                                Trace.Add(new TraceEntry
-                                {
-                                    StepNumber = StepCount,
-                                    StatementId = frame.ForOwner.Id,
-                                    Action = AlgorithmFormatter.FormatSingleLine(frame.ForOwner, _keywordLanguage, _assignOp),
-                                    VariableName = frame.ForOwner.VariableName,
-                                    NewValue = nextVal.ToDisplayString(_keywordLanguage)
-                                });
+                                RecordTrace(frame.ForOwner, frame.ForOwner.VariableName, nextVal.ToDisplayString(_keywordLanguage));
                                 RecordEdge(FlowPathKeys.LoopEnter(frame.ForOwner.Id));
                                 frame.NextIndex = 0;
                                 EnterLoopBody(frame, frame.ForOwner.Id);
@@ -352,14 +364,7 @@ namespace AlgoDZ.Core.Runtime
                             _currentLineOpen = !w.AddNewLine;
                             OutputAppended?.Invoke(line);
                             OutputWritten?.Invoke(line, w.AddNewLine);
-                            Trace.Add(new TraceEntry
-                            {
-                                StepNumber = StepCount,
-                                StatementId = w.Id,
-                                Action = AlgorithmFormatter.FormatSingleLine(w, _keywordLanguage, _assignOp),
-                                VariableName = "",
-                                NewValue = line
-                            });
+                            RecordTrace(w, "", line);
                             _visitedStatements.Add(w.Id);
                             AdvanceAfterStatement();
                             return State;
@@ -372,28 +377,14 @@ namespace AlgoDZ.Core.Runtime
                             }
                             var evalVal = ExpressionEngine.Evaluate(a.Expression, LookupRuntimeValue);
                             SetVariable(a.VariableName, evalVal, a.Id);
-                            Trace.Add(new TraceEntry
-                            {
-                                StepNumber = StepCount,
-                                StatementId = a.Id,
-                                Action = AlgorithmFormatter.FormatSingleLine(a, _keywordLanguage, _assignOp),
-                                VariableName = a.VariableName,
-                                NewValue = _values[a.VariableName].ToDisplayString(_keywordLanguage)
-                            });
+                            RecordTrace(a, a.VariableName, _values[a.VariableName].ToDisplayString(_keywordLanguage));
                             _visitedStatements.Add(a.Id);
                             AdvanceAfterStatement();
                             return State;
 
                         case IfStatement ifs:
                             var ifCond = ExpressionEngine.Evaluate(ifs.Condition, LookupRuntimeValue).AsBool();
-                            Trace.Add(new TraceEntry
-                            {
-                                StepNumber = StepCount,
-                                StatementId = ifs.Id,
-                                Action = AlgorithmFormatter.FormatSingleLine(ifs, _keywordLanguage, _assignOp),
-                                VariableName = "?",
-                                NewValue = AlgoValue.FromBoolean(ifCond).ToDisplayString(_keywordLanguage)
-                            });
+                            RecordTrace(ifs, "?", AlgoValue.FromBoolean(ifCond).ToDisplayString(_keywordLanguage));
                             _visitedStatements.Add(ifs.Id);
                             if (ifCond)
                             {
@@ -445,14 +436,7 @@ namespace AlgoDZ.Core.Runtime
 
                         case WhileStatement whiles:
                             var wCond = ExpressionEngine.Evaluate(whiles.Condition, LookupRuntimeValue).AsBool();
-                            Trace.Add(new TraceEntry
-                            {
-                                StepNumber = StepCount,
-                                StatementId = whiles.Id,
-                                Action = AlgorithmFormatter.FormatSingleLine(whiles, _keywordLanguage, _assignOp),
-                                VariableName = "?",
-                                NewValue = AlgoValue.FromBoolean(wCond).ToDisplayString(_keywordLanguage)
-                            });
+                            RecordTrace(whiles, "?", AlgoValue.FromBoolean(wCond).ToDisplayString(_keywordLanguage));
                             _visitedStatements.Add(whiles.Id);
                             if (wCond)
                             {
@@ -501,14 +485,7 @@ namespace AlgoDZ.Core.Runtime
                                 : AlgoValue.FromReal(startVal.AsDouble());
 
                             SetVariable(fors.VariableName, initCounter, fors.Id);
-                            Trace.Add(new TraceEntry
-                            {
-                                StepNumber = StepCount,
-                                StatementId = fors.Id,
-                                Action = AlgorithmFormatter.FormatSingleLine(fors, _keywordLanguage, _assignOp),
-                                VariableName = fors.VariableName,
-                                NewValue = initCounter.ToDisplayString(_keywordLanguage)
-                            });
+                            RecordTrace(fors, fors.VariableName, initCounter.ToDisplayString(_keywordLanguage));
 
                             _visitedStatements.Add(fors.Id);
                             double startNum = startVal.AsDouble();
@@ -589,20 +566,39 @@ namespace AlgoDZ.Core.Runtime
             }
 
             SetVariable(varName, parsedVal, stmtId);
-            Trace.Add(new TraceEntry
-            {
-                StepNumber = StepCount,
-                StatementId = stmtId,
-                Action = AlgorithmFormatter.FormatSingleLine(_pendingRead, _keywordLanguage, _assignOp),
-                VariableName = varName,
-                NewValue = parsedVal.ToDisplayString(_keywordLanguage)
-            });
+            RecordTrace(_pendingRead, varName, parsedVal.ToDisplayString(_keywordLanguage));
 
             _pendingRead = null;
             _lastStepEdges.Clear();
             _visitedStatements.Add(stmtId);
             AdvanceAfterStatement();
             return true;
+        }
+
+        private void RecordTrace(StatementNode stmt, string changedVarName, string newValue)
+        {
+            var snapshot = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var vName in _variableOrder)
+            {
+                if (_constants.Contains(vName)) continue;
+                if (_values.TryGetValue(vName, out var val))
+                {
+                    snapshot[vName] = val.ToDisplayString(_keywordLanguage);
+                }
+            }
+
+            int? lineNum = _statementLineMap.TryGetValue(stmt.Id, out int ln) ? ln : (int?)null;
+            Trace.Add(new TraceEntry
+            {
+                StepNumber = StepCount,
+                LineNumber = lineNum,
+                StatementId = stmt.Id,
+                Action = AlgorithmFormatter.FormatSingleLine(stmt, _keywordLanguage, _assignOp),
+                FlowchartLabel = AlgorithmFormatter.FormatFlowchartLabel(stmt, _keywordLanguage, _assignOp),
+                VariableName = changedVarName,
+                NewValue = newValue,
+                VariableSnapshot = snapshot
+            });
         }
 
         private AlgoValue LookupRuntimeValue(string name)

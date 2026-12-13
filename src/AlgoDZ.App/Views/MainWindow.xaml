@@ -42,6 +42,15 @@
                 <Button x:Name="BtnStop" Style="{StaticResource ToolbarButtonStyle}" Background="#FFEBEE" Foreground="#B71C1C" Click="OnStopClick"/>
                 <Button x:Name="BtnCheck" Style="{StaticResource ToolbarButtonStyle}" Click="OnCheckClick"/>
 
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0">
+                    <TextBlock x:Name="LblSpeed" VerticalAlignment="Center" FontSize="12" Margin="0,0,4,0"/>
+                    <Slider x:Name="SliderSpeed" Width="82" Minimum="1" Maximum="5" Value="4"
+                            IsSnapToTickEnabled="True" TickFrequency="1"
+                            VerticalAlignment="Center" FlowDirection="LeftToRight"
+                            ValueChanged="OnSpeedChanged"/>
+                    <TextBlock x:Name="LblSpeedValue" VerticalAlignment="Center" FontSize="11" Foreground="#475569" MinWidth="32" Margin="4,0,0,0" FlowDirection="LeftToRight"/>
+                </StackPanel>
+
                 <Rectangle Width="1" Height="22" Fill="#D0D7DE" Margin="6,0"/>
 
                 <Button x:Name="BtnConvert" Style="{StaticResource ToolbarButtonStyle}" Background="#FFF3E0" Foreground="#E65100" FontWeight="SemiBold" Click="OnConvertModeClick"/>
@@ -70,9 +79,9 @@
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0">
                     <TextBlock x:Name="LblAssignOp" VerticalAlignment="Center" FontSize="12" Margin="0,0,4,0"/>
-                    <ComboBox x:Name="ComboAssignOp" Width="54" FontSize="12" FontFamily="Consolas" SelectionChanged="OnAssignOpChanged">
-                        <ComboBoxItem Content="=" Tag="Equals"/>
+                    <ComboBox x:Name="ComboAssignOp" Width="54" FontSize="12" FontFamily="Consolas" FlowDirection="LeftToRight" SelectionChanged="OnAssignOpChanged">
                         <ComboBoxItem Content="←" Tag="Arrow"/>
+                        <ComboBoxItem Content="=" Tag="Equals"/>
                         <ComboBoxItem Content=":=" Tag="ColonEquals"/>
                     </ComboBox>
                 </StackPanel>
@@ -85,7 +94,9 @@
                 <Border DockPanel.Dock="Top" Background="#F1F5F9" Padding="8,4" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
                     <TextBlock x:Name="LblDiagnosticsHeader" FontWeight="SemiBold" FontSize="12" Foreground="#334155"/>
                 </Border>
-                <ListBox x:Name="DiagnosticsList" BorderThickness="0" FontSize="12" Padding="4"/>
+                <ListBox x:Name="DiagnosticsList" BorderThickness="0" FontSize="12" Padding="4"
+                         SelectionChanged="OnDiagnosticSelectionChanged"
+                         MouseDoubleClick="OnDiagnosticDoubleClick"/>
             </DockPanel>
         </Border>
 
@@ -171,7 +182,7 @@
                     <Border DockPanel.Dock="Top" Background="#F1F5F9" Padding="8,5" BorderBrush="#D0D7DE" BorderThickness="0,1,0,1">
                         <TextBlock x:Name="LblWatchHeader" FontWeight="SemiBold" FontSize="12" Foreground="#1E293B"/>
                     </Border>
-                    <TabControl BorderThickness="0">
+                    <TabControl x:Name="WatchTabControl" BorderThickness="0">
                         <TabItem x:Name="TabWatchVars" Header="Variables">
                             <DataGrid x:Name="WatchGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" FontFamily="Consolas" FontSize="12">
                                 <DataGrid.Columns>
@@ -182,13 +193,10 @@
                             </DataGrid>
                         </TabItem>
                         <TabItem x:Name="TabTraceLog" Header="Trace">
-                            <DataGrid x:Name="TraceGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" FontFamily="Consolas" FontSize="11.5">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn x:Name="ColTraceStep" Binding="{Binding StepNumber}" Width="42"/>
-                                    <DataGridTextColumn x:Name="ColTraceAction" Binding="{Binding Action}" Width="*"/>
-                                    <DataGridTextColumn x:Name="ColTraceVal" Binding="{Binding NewValue}" Width="70"/>
-                                </DataGrid.Columns>
-                            </DataGrid>
+                            <DataGrid x:Name="TraceGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="All"
+                                      HorizontalGridLinesBrush="#E2E8F0" VerticalGridLinesBrush="#E2E8F0"
+                                      FlowDirection="LeftToRight" FontFamily="Consolas" FontSize="12"
+                                      CanUserSortColumns="False" CanUserReorderColumns="False"/>
                         </TabItem>
                     </TabControl>
                 </DockPanel>

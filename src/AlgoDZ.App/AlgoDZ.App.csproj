@@ -7,7 +7,7 @@
     <Nullable>disable</Nullable>
     <RootNamespace>AlgoDZ.App</RootNamespace>
     <AssemblyName>AlgoDZ</AssemblyName>
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" Version="1.0.3" PrivateAssets="All" />

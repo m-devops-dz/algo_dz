@@ -22,12 +22,29 @@ namespace AlgoDZ.App.Services
             if (double.IsNaN(width) || width < 10) width = 800;
             if (double.IsNaN(height) || height < 10) height = 600;
 
+            // WPF attaches an internal horizontal mirror transform when a child switches FlowDirection
+            // relative to its parent (e.g. LTR flowchart canvas inside an RTL Arabic window).
+            // VisualBrush captures that mirror transform, so cancel it out when rendering standalone.
+            bool isMirroredByFlowFlip = false;
+            if (VisualTreeHelper.GetParent(element) is FrameworkElement parentFe)
+            {
+                isMirroredByFlowFlip = parentFe.FlowDirection != element.FlowDirection;
+            }
+
             var rtb = new RenderTargetBitmap((int)Math.Ceiling(width * 2), (int)Math.Ceiling(height * 2), 192, 192, PixelFormats.Pbgra32);
             var dv = new DrawingVisual();
             using (var ctx = dv.RenderOpen())
             {
                 ctx.DrawRectangle(Brushes.White, null, new Rect(0, 0, width, height));
+                if (isMirroredByFlowFlip)
+                {
+                    ctx.PushTransform(new ScaleTransform(-1, 1, width / 2.0, 0));
+                }
                 ctx.DrawRectangle(new VisualBrush(element), null, new Rect(0, 0, width, height));
+                if (isMirroredByFlowFlip)
+                {
+                    ctx.Pop();
+                }
             }
             rtb.Render(dv);
 

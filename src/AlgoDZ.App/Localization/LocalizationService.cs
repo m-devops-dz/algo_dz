@@ -76,7 +76,9 @@ namespace AlgoDZ.App.Localization
         public string FormatDiagnostic(DiagnosticMessage d)
         {
             if (d == null) return string.Empty;
-            string prefix = d.LineNumber.HasValue ? $"[L{d.LineNumber.Value}] " : "";
+            string prefix = d.LineNumber.HasValue
+                ? string.Format(Get("DiagLinePrefix"), d.LineNumber.Value) + " "
+                : "";
             return prefix + FormatMessage(d.MessageKey, d.FallbackMessage, d.Args);
         }
 
@@ -109,6 +111,7 @@ namespace AlgoDZ.App.Localization
             ["LblUiLang"] = new Entry("الواجهة:", "Interface :", "UI:"),
             ["LblCodeLang"] = new Entry("التعليمات:", "Instructions :", "Keywords:"),
             ["LblAssignOp"] = new Entry("الإسناد:", "Affectation :", "Assign:"),
+            ["LblSpeed"] = new Entry("السرعة:", "Vitesse :", "Speed:"),
             ["LblAlgoName"] = new Entry("اسم الخوارزمية:", "Nom :", "Algorithm:"),
 
             // Toolbar
@@ -221,6 +224,15 @@ namespace AlgoDZ.App.Localization
             ["ERR_NOT_BOOLEAN"] = new Entry("التعبير يجب أن يكون منطقياً.", "L'expression doit être booléenne.", "Expression must be boolean."),
             ["ERR_EMPTY_EXPR"] = new Entry("التعبير فارغ.", "L'expression est vide.", "Expression is empty."),
             ["ERR_FOR_ZERO_STEP"] = new Entry("خطوة الحلقة For لا يمكن أن تساوي الصفر.", "Le pas de la boucle Pour ne peut pas être zéro.", "For loop step cannot be zero."),
+            ["DiagLinePrefix"] = new Entry("[السطر {0}]", "[Ligne {0}]", "[Line {0}]"),
+            ["ERR_SPACED_OPERATOR"] = new Entry("رمز غير صالح '{0} {1}': لا تضع فراغاً بين الرمزين (استعمل '{0}{1}').", "Opérateur invalide '{0} {1}' : ne mettez pas d'espace (utilisez '{0}{1}').", "Invalid operator '{0} {1}': do not put a space between symbols (use '{0}{1}')."),
+            ["ERR_UNEXPECTED_TOKEN"] = new Entry("رمز غير متوقع '{0}'.", "Symbole inattendu '{0}'.", "Unexpected token '{0}'."),
+            ["ERR_UNEXPECTED_CHAR"] = new Entry("حرف غير متوقع '{0}'.", "Caractère inattendu '{0}'.", "Unexpected character '{0}'."),
+            ["ERR_MISSING_RPAREN"] = new Entry("قوس الإغلاق ')' مفقود.", "Parenthèse fermante ')' manquante.", "Missing closing parenthesis ')'."),
+            ["ERR_UNTERMINATED_STRING"] = new Entry("سلسلة نصية غير مغلقة (ينقص \").", "Chaîne de caractères non fermée (\").", "Unterminated string literal."),
+            ["ERR_UNTERMINATED_CHAR"] = new Entry("حرف غير مغلق (ينقص ').", "Caractère non fermé (').", "Unterminated character literal."),
+            ["ERR_INVALID_COMPARISON"] = new Entry("لا يمكن المقارنة بين النوعين '{0}' و '{1}'.", "Impossible de comparer '{0}' et '{1}'.", "Cannot compare '{0}' and '{1}'."),
+            ["ERR_UNKNOWN_FUNC"] = new Entry("دالة غير معروفة '{0}'.", "Fonction inconnue '{0}'.", "Unknown function '{0}'."),
             ["ERR_ID_EMPTY"] = new Entry("اسم المعرّف لا يمكن أن يكون فارغاً.", "Le nom de l'identificateur ne peut pas être vide.", "Identifier name cannot be empty."),
             ["ERR_ID_SPACE"] = new Entry("اسم المعرّف '{0}' غير صالح: لا يمكن للاسم أن يحتوي على فراغ (مسافة).", "Identificateur '{0}' invalide : les espaces ne sont pas autorisés.", "Invalid identifier '{0}': spaces are not allowed."),
             ["ERR_ID_START_LETTER"] = new Entry("اسم المعرّف '{0}' غير صالح: يجب أن تبدأ التسمية بحرف (A-Z أو a-z).", "Identificateur '{0}' invalide : le nom doit commencer par une lettre (A-Z ou a-z).", "Invalid identifier '{0}': must start with a letter (A-Z or a-z)."),

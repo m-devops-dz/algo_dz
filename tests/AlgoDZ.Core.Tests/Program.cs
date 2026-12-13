@@ -40,6 +40,8 @@ namespace AlgoDZ.Core.Tests
             RunTest("FlowchartPathTracking_IfElseAndLoops", TestFlowchartPathTracking);
             RunTest("IdentifierValidation_CurriculumRules", TestIdentifierValidation);
             RunTest("WriteStatement_AddNewLine_RuntimeAndSerialization", TestWriteAddNewLine);
+            RunTest("TraceTable_LineNumbersAndSnapshots", TestTraceTableSnapshots);
+            RunTest("SpacedComparisonOperator_Error", TestSpacedComparisonOperator);
 
             Console.WriteLine($"\nSummary: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -608,6 +610,56 @@ end";
             var w2 = (WriteStatement)restored.Statements[2];
             Assert(!w1.AddNewLine, "Restored first Write should have AddNewLine = false");
             Assert(w2.AddNewLine, "Restored second Write should have AddNewLine = true");
+        }
+
+        private static void TestTraceTableSnapshots()
+        {
+            string src = @"Algorithm gcd_sub
+    var a, b: integer;
+start
+    Read(a);
+    Read(b);
+    While (a <> b) do
+        If (a > b) then
+            a = a - b;
+        else
+            b = b - a;
+        EndIf
+    EndWhile
+    Write(a);
+end";
+            var res = AlgorithmParser.Parse(src);
+            Assert(res.Success, "Parse failed");
+            var interp = new StepInterpreter(res.Document);
+            Assert(interp.RunUntilPauseOrInput() == ExecutionState.WaitingForInput, "Wait for a");
+            Assert(interp.ProvideInput("15", out _), "Provide a=15");
+            Assert(interp.RunUntilPauseOrInput() == ExecutionState.WaitingForInput, "Wait for b");
+            Assert(interp.ProvideInput("10", out _), "Provide b=10");
+            Assert(interp.RunUntilPauseOrInput() == ExecutionState.Completed, "Expected Completed");
+            Assert(interp.OutputLines[0] == "5", "GCD(15, 10) should be 5");
+
+            var vars = interp.GetTrackedVariableNames();
+            Assert(vars.Count == 2 && vars[0] == "a" && vars[1] == "b", "Tracked variables should be [a, b]");
+            Assert(interp.Trace.All(t => t.LineNumber.HasValue), "Every textual trace row should have a LineNumber");
+            // After first Read(a): a=15, b not initialized yet
+            Assert(interp.Trace[0].VariableSnapshot["a"] == "15" && !interp.Trace[0].VariableSnapshot.ContainsKey("b"), "After Read(a), only a should be set");
+            // After second Read(b): a=15, b=10
+            Assert(interp.Trace[1].VariableSnapshot["a"] == "15" && interp.Trace[1].VariableSnapshot["b"] == "10", "After Read(b), both a and b should be set");
+            // Final row (Write(a)): a=5, b=5
+            var last = interp.Trace.Last();
+            Assert(last.VariableSnapshot["a"] == "5" && last.VariableSnapshot["b"] == "5", "Final snapshot should have a=5, b=5");
+        }
+
+        private static void TestSpacedComparisonOperator()
+        {
+            var doc = new AlgorithmDocument { Name = "spaced_op", Mode = ProjectMode.Textual };
+            doc.Variables.Add(new VariableDeclaration { Name = "a", Type = DataType.Integer });
+            doc.Variables.Add(new VariableDeclaration { Name = "b", Type = DataType.Integer });
+            var w = new WhileStatement { Condition = "a < > b" };
+            doc.Statements.Add(w);
+
+            var diags = TypeChecker.Validate(doc);
+            Assert(diags.Any(d => d.Code == "ERR_SPACED_OPERATOR" && d.StatementId == w.Id), "Expected ERR_SPACED_OPERATOR with statement ID for 'a < > b'");
         }
     }
 }

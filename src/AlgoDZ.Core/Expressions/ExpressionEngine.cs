@@ -472,6 +472,19 @@ namespace AlgoDZ.Core.Expressions
             return tokens;
         }
 
+        private static void CheckSpacedComparisonOperator(ExprToken first, ExprToken next)
+        {
+            if (first == null || next == null) return;
+            if ((first.Kind == ExprTokenKind.Less && (next.Kind == ExprTokenKind.Greater || next.Kind == ExprTokenKind.Equal)) ||
+                (first.Kind == ExprTokenKind.Greater && next.Kind == ExprTokenKind.Equal))
+            {
+                throw new ExpressionException(
+                    "ERR_SPACED_OPERATOR",
+                    $"Invalid operator '{first.Text} {next.Text}': do not put a space between symbols (use '{first.Text}{next.Text}').",
+                    first.Text, next.Text);
+            }
+        }
+
         private sealed class EvaluatorParser
         {
             private readonly List<ExprToken> _tokens;
@@ -529,7 +542,9 @@ namespace AlgoDZ.Core.Expressions
                        Current.Kind == ExprTokenKind.Greater ||
                        Current.Kind == ExprTokenKind.GreaterEqual)
                 {
-                    var op = Advance().Kind;
+                    var opTok = Advance();
+                    CheckSpacedComparisonOperator(opTok, Current);
+                    var op = opTok.Kind;
                     var right = ParseAdditive(eval);
                     if (eval)
                         left = CompareValues(left, right, op);
@@ -852,7 +867,8 @@ namespace AlgoDZ.Core.Expressions
                        Current.Kind == ExprTokenKind.Greater ||
                        Current.Kind == ExprTokenKind.GreaterEqual)
                 {
-                    Advance();
+                    var opTok = Advance();
+                    CheckSpacedComparisonOperator(opTok, Current);
                     var right = ParseAdditive();
                     bool compatible = left == DataType.Unknown || right == DataType.Unknown ||
                                       (IsNum(left) && IsNum(right)) ||

@@ -24,6 +24,7 @@ namespace AlgoDZ.App.Views.TextualEditor
         private AssignmentOperator _assignOp = AssignmentOperator.Equals;
         private string _selectedStatementId;
         private string _activeDebugStatementId;
+        private string _errorStatementId;
 
         private readonly TextBox _algoNameBox;
         private readonly StackPanel _declPanel;
@@ -267,6 +268,7 @@ namespace AlgoDZ.App.Views.TextualEditor
             _assignOp = assignOp;
             _selectedStatementId = null;
             _activeDebugStatementId = null;
+            _errorStatementId = null;
             if (_document != null)
             {
                 _algoNameBox.Text = _document.Name ?? "test1";
@@ -284,7 +286,30 @@ namespace AlgoDZ.App.Views.TextualEditor
         public void HighlightDebugStatement(string statementId)
         {
             _activeDebugStatementId = statementId;
+            if (!string.IsNullOrEmpty(statementId)) _errorStatementId = null;
             RefreshCodeDisplay();
+        }
+
+        public void HighlightErrorStatement(string statementId)
+        {
+            _errorStatementId = statementId;
+            if (!string.IsNullOrEmpty(statementId))
+            {
+                _selectedStatementId = statementId;
+                _modeTabs.SelectedItem = _structuredTab;
+            }
+            RefreshCodeDisplay();
+        }
+
+        public void EditStatementById(string statementId)
+        {
+            if (_document == null || string.IsNullOrEmpty(statementId)) return;
+            var stmt = _document.FindStatementById(statementId);
+            if (stmt != null)
+            {
+                _selectedStatementId = stmt.Id;
+                EditStatement(stmt);
+            }
         }
 
         public void RefreshLocalizedLabels()
@@ -728,9 +753,11 @@ namespace AlgoDZ.App.Views.TextualEditor
         {
             bool isSelected = stmt.Id == _selectedStatementId;
             bool isDebugActive = stmt.Id == _activeDebugStatementId;
+            bool isError = stmt.Id == _errorStatementId;
 
             Color bgColor = Colors.Transparent;
-            if (isDebugActive) bgColor = Color.FromRgb(255, 241, 118);
+            if (isError) bgColor = Color.FromRgb(254, 226, 226);
+            else if (isDebugActive) bgColor = Color.FromRgb(255, 241, 118);
             else if (isSelected) bgColor = Color.FromRgb(227, 242, 253);
 
             Color fgColor = Color.FromRgb(30, 41, 59);
@@ -742,12 +769,18 @@ namespace AlgoDZ.App.Views.TextualEditor
             var border = new Border
             {
                 Background = new SolidColorBrush(bgColor),
-                BorderBrush = isSelected ? new SolidColorBrush(Color.FromRgb(30, 90, 168)) : Brushes.Transparent,
-                BorderThickness = new Thickness(isSelected ? 1 : 0),
+                BorderBrush = isError
+                    ? new SolidColorBrush(Color.FromRgb(220, 38, 38))
+                    : (isSelected ? new SolidColorBrush(Color.FromRgb(30, 90, 168)) : Brushes.Transparent),
+                BorderThickness = new Thickness((isSelected || isError) ? 1 : 0),
                 CornerRadius = new CornerRadius(3),
                 Cursor = Cursors.Hand,
                 AllowDrop = true
             };
+            if (isError || isDebugActive)
+            {
+                border.Loaded += (s, e) => border.BringIntoView();
+            }
 
             var row = new Grid();
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });

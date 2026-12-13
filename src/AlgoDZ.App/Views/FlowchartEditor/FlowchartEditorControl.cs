@@ -350,13 +350,32 @@ namespace AlgoDZ.App.Views.FlowchartEditor
                     };
 
                 default:
+                    double w = MeasureNodeWidth(stmt);
                     return new BlockMetrics
                     {
-                        LeftWidth = NodeWidth / 2 + 12,
-                        RightWidth = NodeWidth / 2 + 12,
+                        LeftWidth = w / 2 + 12,
+                        RightWidth = w / 2 + 12,
                         Height = NodeHeight
                     };
             }
+        }
+
+        private double MeasureNodeWidth(StatementNode stmt)
+        {
+            string label = AlgorithmFormatter.FormatFlowchartLabel(stmt, _keywordLanguage, _assignOp) ?? string.Empty;
+            var ft = new FormattedText(
+                label,
+                System.Globalization.CultureInfo.CurrentUICulture,
+                FlowDirection.LeftToRight,
+                new Typeface(new FontFamily("Consolas"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
+                12,
+                Brushes.Black,
+                VisualTreeHelper.GetDpi(this).PixelsPerDip);
+
+            bool isParallelogram = stmt is ReadStatement || stmt is WriteStatement;
+            double padding = isParallelogram ? 60 : 32;
+            double maxW = isParallelogram ? 520 : 420;
+            return Math.Max(NodeWidth, Math.Min(maxW, Math.Ceiling(ft.WidthIncludingTrailingWhitespace + padding)));
         }
 
         private double DrawList(List<StatementNode> list, double spineX, double startY, string listKey)
@@ -390,15 +409,15 @@ namespace AlgoDZ.App.Views.FlowchartEditor
             {
                 case ReadStatement _:
                 case WriteStatement _:
-                    DrawParallelogram(spineX, topY, NodeWidth, NodeHeight, label, stmt, isSelected, isActive, isVisited);
+                    DrawParallelogram(spineX, topY, MeasureNodeWidth(stmt), NodeHeight, label, stmt, isSelected, isActive, isVisited);
                     return topY + NodeHeight;
 
                 case AssignStatement _:
-                    DrawRectangleNode(spineX, topY, NodeWidth, NodeHeight, label, stmt, isSelected, isActive, isVisited, isComment: false);
+                    DrawRectangleNode(spineX, topY, MeasureNodeWidth(stmt), NodeHeight, label, stmt, isSelected, isActive, isVisited, isComment: false);
                     return topY + NodeHeight;
 
                 case CommentStatement _:
-                    DrawRectangleNode(spineX, topY, NodeWidth, NodeHeight, label, stmt, isSelected, isActive, isVisited, isComment: true);
+                    DrawRectangleNode(spineX, topY, MeasureNodeWidth(stmt), NodeHeight, label, stmt, isSelected, isActive, isVisited, isComment: true);
                     return topY + NodeHeight;
 
                 case IfStatement ifs:
