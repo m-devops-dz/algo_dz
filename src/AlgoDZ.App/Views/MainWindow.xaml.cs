@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -36,6 +39,8 @@ namespace AlgoDZ.App.Views
         private StepInterpreter _interpreter;
         private bool _isRunningContinuous;
         private bool _consoleInlineOpen;
+        private bool _wroteDuringCurrentStep;
+        private CancellationTokenSource _runCts;
         private Point _paletteDragStart;
         private string _paletteDragTag;
 
@@ -56,15 +61,26 @@ namespace AlgoDZ.App.Views
             ComboAssignOp.SelectedIndex = 0;
 
             LocalizationService.Instance.LanguageChanged += ApplyLocalization;
+            Closed += (s, e) => StopExecution();
             ApplyLocalization();
 
             LoadDocument(new AlgorithmDocument { Name = "test1", Mode = ProjectMode.Textual }, null);
         }
 
+        private static string GetAppVersionTag()
+        {
+            var ver = Assembly.GetExecutingAssembly().GetName().Version;
+            return ver != null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v1.0.0";
+        }
+
         private void ApplyLocalization()
         {
             var loc = LocalizationService.Instance;
-            Title = loc["AppTitle"];
+            string appTitle = loc["AppTitle"];
+            string verTag = GetAppVersionTag();
+            Title = appTitle.Contains("AlgoDZ")
+                ? appTitle.Replace("AlgoDZ", $"AlgoDZ {verTag}")
+                : $"{appTitle} ({verTag})";
             FlowDirection = loc.FlowDirection;
 
             MenuFile.Header = loc["MenuFile"];
@@ -650,15 +666,26 @@ namespace AlgoDZ.App.Views
             }
         }
 
-        private void OnRunClick(object sender, RoutedEventArgs e)
+        private async void OnRunClick(object sender, RoutedEventArgs e)
         {
             if (_interpreter == null || _interpreter.State == ExecutionState.Completed || _interpreter.State == ExecutionState.Error)
             {
                 if (!StartInterpreter()) return;
             }
+            else if (_isRunningContinuous && _interpreter.State != ExecutionState.WaitingForInput)
+            {
+                return;
+            }
+
+            if (_interpreter.State == ExecutionState.WaitingForInput)
+            {
+                _isRunningContinuous = true;
+                TxtConsoleInput.Focus();
+                return;
+            }
 
             _isRunningContinuous = true;
-            ContinueInterpreter();
+            await ContinueInterpreterAsync();
         }
 
         private void OnStepClick(object sender, RoutedEventArgs e)
@@ -671,6 +698,7 @@ namespace AlgoDZ.App.Views
             }
 
             _isRunningContinuous = false;
+            _runCts?.Cancel();
             if (_interpreter.State == ExecutionState.WaitingForInput)
             {
                 TxtConsoleInput.Focus();
@@ -695,21 +723,74 @@ namespace AlgoDZ.App.Views
         {
             if (!RunStaticCheck()) return false;
 
+            _runCts?.Cancel();
+            _runCts = null;
             ConsoleOutputBox.Clear();
             _consoleInlineOpen = false;
             AppendConsole(LocalizationService.Instance["MsgExecStarted"]);
             _interpreter = new StepInterpreter(_document, _keywordLanguage, _assignOp);
-            _interpreter.OutputWritten += (text, addNewLine) => AppendConsoleWrite(text, addNewLine);
+            _interpreter.OutputWritten += (text, addNewLine) =>
+            {
+                _wroteDuringCurrentStep = true;
+                AppendConsoleWrite(text, addNewLine);
+            };
             RefreshDebugUi();
             return true;
         }
 
-        private void ContinueInterpreter()
+        private async Task ContinueInterpreterAsync()
         {
-            if (_interpreter == null) return;
-            _interpreter.RunUntilPauseOrInput();
-            RefreshDebugUi();
-            HandleEndOrInputState();
+            var interp = _interpreter;
+            if (interp == null) return;
+
+            _runCts?.Cancel();
+            var cts = new CancellationTokenSource();
+            _runCts = cts;
+            var token = cts.Token;
+
+            int stepsSinceYield = 0;
+            try
+            {
+                while (!token.IsCancellationRequested &&
+                       _isRunningContinuous &&
+                       ReferenceEquals(_interpreter, interp) &&
+                       (interp.State == ExecutionState.Ready || interp.State == ExecutionState.Paused))
+                {
+                    _wroteDuringCurrentStep = false;
+                    interp.Step();
+
+                    if (_wroteDuringCurrentStep)
+                    {
+                        RefreshDebugUi();
+                        stepsSinceYield = 0;
+                        await Task.Delay(220, token);
+                    }
+                    else
+                    {
+                        stepsSinceYield++;
+                        if (stepsSinceYield >= 25)
+                        {
+                            RefreshDebugUi();
+                            stepsSinceYield = 0;
+                            await Task.Delay(15, token);
+                        }
+                    }
+                }
+            }
+            catch (TaskCanceledException)
+            {
+                return;
+            }
+
+            if (!token.IsCancellationRequested && ReferenceEquals(_interpreter, interp))
+            {
+                if (interp.State != ExecutionState.WaitingForInput)
+                {
+                    _isRunningContinuous = false;
+                }
+                RefreshDebugUi();
+                HandleEndOrInputState();
+            }
         }
 
         private void HandleEndOrInputState()
@@ -750,7 +831,7 @@ namespace AlgoDZ.App.Views
             }
         }
 
-        private void OnSendInputClick(object sender, RoutedEventArgs e)
+        private async void OnSendInputClick(object sender, RoutedEventArgs e)
         {
             if (_interpreter == null || _interpreter.State != ExecutionState.WaitingForInput) return;
 
@@ -771,7 +852,7 @@ namespace AlgoDZ.App.Views
 
             if (_isRunningContinuous)
             {
-                ContinueInterpreter();
+                await ContinueInterpreterAsync();
             }
             else
             {
@@ -781,6 +862,8 @@ namespace AlgoDZ.App.Views
 
         private void StopExecution()
         {
+            _runCts?.Cancel();
+            _runCts = null;
             _interpreter = null;
             _isRunningContinuous = false;
             InputBarBorder.Visibility = Visibility.Collapsed;
@@ -804,7 +887,11 @@ namespace AlgoDZ.App.Views
                     w.Value
                 }).ToList();
 
-            TraceGrid.ItemsSource = _interpreter.Trace.ToList();
+            // Keep TraceGrid snappy even during very long / infinite loops
+            int traceCount = _interpreter.Trace.Count;
+            TraceGrid.ItemsSource = traceCount > 300
+                ? _interpreter.Trace.Skip(traceCount - 300).ToList()
+                : _interpreter.Trace.ToList();
         }
 
         private void HighlightActive(string stmtId)
@@ -824,6 +911,10 @@ namespace AlgoDZ.App.Views
 
         private void AppendConsoleWrite(string text, bool addNewLine)
         {
+            if (ConsoleOutputBox.Text.Length > 40000)
+            {
+                ConsoleOutputBox.Text = ConsoleOutputBox.Text.Substring(ConsoleOutputBox.Text.Length - 20000);
+            }
             if (!_consoleInlineOpen && !string.IsNullOrEmpty(ConsoleOutputBox.Text))
                 ConsoleOutputBox.AppendText(Environment.NewLine);
             ConsoleOutputBox.AppendText(text);

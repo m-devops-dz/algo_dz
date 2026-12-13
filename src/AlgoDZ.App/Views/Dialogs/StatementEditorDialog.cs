@@ -258,13 +258,69 @@ namespace AlgoDZ.App.Views.Dialogs
 
         private void BuildAssignUi(StackPanel root, AssignStatement a, LocalizationService loc, bool allowFree)
         {
-            root.Children.Add(new TextBlock { Text = loc["LblVarName"], FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
-            _varCombo = CreateVariablePicker(a.VariableName, allowFree);
-            root.Children.Add(_varCombo);
+            var assignGrid = new Grid
+            {
+                FlowDirection = FlowDirection.LeftToRight,
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            assignGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(135) });
+            assignGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            assignGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            assignGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            assignGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            root.Children.Add(new TextBlock { Text = loc["LblExpression"], FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
+            var varLbl = new TextBlock
+            {
+                Text = loc["LblVarName"],
+                FontWeight = FontWeights.SemiBold,
+                FlowDirection = loc.FlowDirection,
+                Margin = new Thickness(0, 0, 0, 4)
+            };
+            Grid.SetRow(varLbl, 0);
+            Grid.SetColumn(varLbl, 0);
+            assignGrid.Children.Add(varLbl);
+
+            var exprLbl = new TextBlock
+            {
+                Text = loc["LblExpression"],
+                FontWeight = FontWeights.SemiBold,
+                FlowDirection = loc.FlowDirection,
+                Margin = new Thickness(0, 0, 0, 4)
+            };
+            Grid.SetRow(exprLbl, 0);
+            Grid.SetColumn(exprLbl, 2);
+            assignGrid.Children.Add(exprLbl);
+
+            _varCombo = CreateVariablePicker(a.VariableName, allowFree);
+            _varCombo.Margin = new Thickness(0);
+            _varCombo.VerticalContentAlignment = VerticalAlignment.Center;
+            Grid.SetRow(_varCombo, 1);
+            Grid.SetColumn(_varCombo, 0);
+            assignGrid.Children.Add(_varCombo);
+
+            var arrowLbl = new TextBlock
+            {
+                Text = "←",
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 20,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Color.FromRgb(30, 90, 168)),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(10, 0, 10, 0)
+            };
+            Grid.SetRow(arrowLbl, 1);
+            Grid.SetColumn(arrowLbl, 1);
+            assignGrid.Children.Add(arrowLbl);
+
             _exprBox = CreateExprBox(a.Expression);
-            root.Children.Add(_exprBox);
+            _exprBox.Margin = new Thickness(0);
+            _exprBox.VerticalContentAlignment = VerticalAlignment.Center;
+            Grid.SetRow(_exprBox, 1);
+            Grid.SetColumn(_exprBox, 2);
+            assignGrid.Children.Add(_exprBox);
+
+            root.Children.Add(assignGrid);
             root.Children.Add(CreateQuickInsertBar(includeLogic: true, loc));
         }
 
