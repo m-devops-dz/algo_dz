@@ -1,0 +1,212 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Windows;
+using AlgoDZ.Core.Diagnostics;
+
+namespace AlgoDZ.App.Localization
+{
+    public enum UiLanguage
+    {
+        Arabic,
+        French,
+        English
+    }
+
+    public sealed class LocalizationService : INotifyPropertyChanged
+    {
+        public static LocalizationService Instance { get; } = new LocalizationService();
+
+        private UiLanguage _currentLanguage = UiLanguage.Arabic;
+
+        public UiLanguage CurrentLanguage
+        {
+            get => _currentLanguage;
+            set
+            {
+                if (_currentLanguage != value)
+                {
+                    _currentLanguage = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CurrentLanguage)));
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FlowDirection)));
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
+                    LanguageChanged?.Invoke();
+                }
+            }
+        }
+
+        public FlowDirection FlowDirection => CurrentLanguage == UiLanguage.Arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+
+        public event PropertyChangedEventHandler PropertyChanged;
+        public event Action LanguageChanged;
+
+        public string this[string key] => Get(key);
+
+        public string Get(string key)
+        {
+            if (Strings.TryGetValue(key, out var entry))
+            {
+                switch (CurrentLanguage)
+                {
+                    case UiLanguage.Arabic: return entry.Ar;
+                    case UiLanguage.French: return entry.Fr;
+                    default: return entry.En;
+                }
+            }
+            return key;
+        }
+
+        public string FormatDiagnostic(DiagnosticMessage d)
+        {
+            if (d == null) return string.Empty;
+            string prefix = d.LineNumber.HasValue ? $"[L{d.LineNumber.Value}] " : "";
+            if (!string.IsNullOrEmpty(d.MessageKey) && Strings.ContainsKey(d.MessageKey))
+            {
+                string template = Get(d.MessageKey);
+                try
+                {
+                    return prefix + string.Format(template, d.Args ?? Array.Empty<object>());
+                }
+                catch
+                {
+                    return prefix + template;
+                }
+            }
+            return prefix + d.FallbackMessage;
+        }
+
+        private sealed class Entry
+        {
+            public string Ar;
+            public string Fr;
+            public string En;
+            public Entry(string ar, string fr, string en) { Ar = ar; Fr = fr; En = en; }
+        }
+
+        private static readonly Dictionary<string, Entry> Strings = new Dictionary<string, Entry>
+        {
+            // App & Menus
+            ["AppTitle"] = new Entry("AlgoDZ — محرر الخوارزميات والمخططات الانسيابية", "AlgoDZ — Algorithmes & Organigrammes", "AlgoDZ — Algorithms & Flowcharts"),
+            ["MenuFile"] = new Entry("ملف", "Fichier", "File"),
+            ["MenuNewTextual"] = new Entry("مشروع خوارزمية كتابية جديد", "Nouvel Algorithme (texte)", "New Textual Algorithm"),
+            ["MenuNewFlowchart"] = new Entry("مشروع مخطط انسيابي جديد", "Nouvel Organigramme (LARP)", "New Flowchart (LARP)"),
+            ["MenuOpen"] = new Entry("فتح مشروع...", "Ouvrir...", "Open..."),
+            ["MenuSave"] = new Entry("حفظ", "Enregistrer", "Save"),
+            ["MenuSaveAs"] = new Entry("حفظ باسم...", "Enregistrer sous...", "Save As..."),
+            ["MenuExportPng"] = new Entry("تصدير المخطط كصورة PNG...", "Exporter en PNG...", "Export Flowchart PNG..."),
+            ["MenuExportPdf"] = new Entry("طباعة / تصدير PDF...", "Imprimer / Exporter PDF...", "Print / Export PDF..."),
+            ["MenuExit"] = new Entry("خروج", "Quitter", "Exit"),
+
+            ["MenuMode"] = new Entry("الوضع والتحويل", "Mode & Conversion", "Mode & Convert"),
+            ["BtnConvertToTextual"] = new Entry("تحويل إلى خوارزمية كتابية", "Convertir en Algorithme", "Convert to Algorithm"),
+            ["BtnConvertToFlowchart"] = new Entry("تحويل إلى مخطط انسيابي", "Convertir en Organigramme", "Convert to Flowchart"),
+
+            ["LblUiLang"] = new Entry("الواجهة:", "Interface :", "UI:"),
+            ["LblCodeLang"] = new Entry("التعليمات:", "Instructions :", "Keywords:"),
+            ["LblAssignOp"] = new Entry("الإسناد:", "Affectation :", "Assign:"),
+            ["LblAlgoName"] = new Entry("اسم الخوارزمية:", "Nom :", "Algorithm:"),
+
+            // Toolbar
+            ["BtnNewAlgo"] = new Entry("خوارزمية جديدة", "Nouvel Algo", "New Algo"),
+            ["BtnNewFlow"] = new Entry("مخطط جديد", "Nouvel Organig.", "New Flowchart"),
+            ["BtnOpen"] = new Entry("فتح", "Ouvrir", "Open"),
+            ["BtnSave"] = new Entry("حفظ", "Sauver", "Save"),
+            ["BtnRun"] = new Entry("تشغيل", "Exécuter", "Run"),
+            ["BtnStep"] = new Entry("خطوة بخطوة", "Pas à pas", "Step"),
+            ["BtnStop"] = new Entry("إيقاف", "Arrêter", "Stop"),
+            ["BtnCheck"] = new Entry("فحص", "Vérifier", "Check"),
+            ["BtnPng"] = new Entry("PNG", "PNG", "PNG"),
+            ["BtnPdf"] = new Entry("PDF / طباعة", "PDF / Imprimer", "PDF / Print"),
+
+            // Modes & Tabs
+            ["ModeTextualBadge"] = new Entry("وضع الخوارزمية الكتابية (Algobox)", "Mode Algorithme (Algobox)", "Textual Algorithm Mode"),
+            ["ModeFlowchartBadge"] = new Entry("وضع المخطط الانسيابي (LARP)", "Mode Organigramme (LARP)", "Flowchart Mode (LARP)"),
+            ["TabStructuredMode"] = new Entry("الوضع المنظّم (سحب وإفلات)", "Mode normal (Glisser-Déposer)", "Structured Mode (Drag & Drop)"),
+            ["TabFreeTextMode"] = new Entry("المحرر النصي الحر", "Mode éditeur texte", "Free Text Editor"),
+            ["BtnApplyFreeText"] = new Entry("تطبيق الكود النصي", "Appliquer le code", "Apply Text Code"),
+
+            // Palette & Instructions
+            ["PaletteTitle"] = new Entry("لوحة التعليمات (اسحب أو انقر)", "Instructions (Glisser ou Cliquer)", "Instructions (Drag or Click)"),
+            ["FlowPaletteTitle"] = new Entry("قوالب المخطط (اسحب للنقاط)", "Modèles (Glisser sur les points)", "Templates (Drag to dots)"),
+            ["BtnAddVar"] = new Entry("+ تصريح بمتغير (var)", "+ Déclarer variable (var)", "+ Declare Variable (var)"),
+            ["BtnAddConst"] = new Entry("+ تصريح بثابت (const)", "+ Déclarer constante (const)", "+ Declare Constant (const)"),
+            ["InsRead"] = new Entry("قراءة (Read / Lire)", "Lire (Read)", "Read Input"),
+            ["InsWrite"] = new Entry("كتابة (Write / Écrire)", "Écrire (Write)", "Write Output"),
+            ["InsAssign"] = new Entry("إسناد قيمة (Assign)", "Affectation", "Assignment"),
+            ["InsIf"] = new Entry("شرط (If / Si)", "Condition Si", "If Condition"),
+            ["InsIfElse"] = new Entry("شرط مع وإلا (If-Else)", "Condition Si...Sinon", "If...Else"),
+            ["InsFor"] = new Entry("حلقة (For / Pour)", "Boucle Pour", "For Loop"),
+            ["InsWhile"] = new Entry("حلقة (While / TantQue)", "Boucle TantQue", "While Loop"),
+            ["InsComment"] = new Entry("تعليق (Comment)", "Commentaire", "Comment"),
+
+            ["BtnEditStmt"] = new Entry("تعديل التعليمة", "Modifier", "Edit"),
+            ["BtnDeleteStmt"] = new Entry("حذف التعليمة", "Supprimer", "Delete"),
+            ["BtnMoveUp"] = new Entry("أعلى", "Monter", "Up"),
+            ["BtnMoveDown"] = new Entry("أسفل", "Descendre", "Down"),
+
+            // Declarations
+            ["DeclHeader"] = new Entry("التصريحات (المتغيرات والثوابت)", "Déclarations (Variables & Constantes)", "Declarations (Vars & Consts)"),
+            ["ColName"] = new Entry("الاسم", "Nom", "Name"),
+            ["ColType"] = new Entry("النوع", "Type", "Type"),
+            ["ColValue"] = new Entry("القيمة", "Valeur", "Value"),
+            ["ColKind"] = new Entry("الصنف", "Nature", "Kind"),
+            ["ColStep"] = new Entry("الخطوة", "Étape", "Step"),
+            ["ColAction"] = new Entry("التعليمة", "Instruction", "Instruction"),
+
+            // Execution Panel
+            ["ConsoleHeader"] = new Entry("شاشة التنفيذ (Console)", "Console d'exécution", "Execution Console"),
+            ["WatchHeader"] = new Entry("جدول تتبع المتغيرات", "Table de trace / Variables", "Variables Watch / Trace"),
+            ["DiagnosticsHeader"] = new Entry("الأخطاء والتحذيرات", "Erreurs et Avertissements", "Errors & Warnings"),
+            ["BtnSendInput"] = new Entry("إدخال", "Valider", "Enter"),
+            ["PromptEnterValue"] = new Entry("أدخل قيمة المتغير {0} ({1}):", "Entrer la valeur de {0} ({1}) :", "Enter value for {0} ({1}):"),
+            ["MsgExecStarted"] = new Entry("*** بدأ تنفيذ الخوارزمية ***", "*** Algorithme lancé ***", "*** Algorithm started ***"),
+            ["MsgExecFinished"] = new Entry("*** انتهى التنفيذ بنجاح ***", "*** Algorithme terminé ***", "*** Algorithm finished ***"),
+            ["MsgExecStopped"] = new Entry("*** تم إيقاف التنفيذ ***", "*** Exécution arrêtée ***", "*** Execution stopped ***"),
+            ["MsgCheckOk"] = new Entry("لا توجد أخطاء. الخوارزمية جاهزة للتنفيذ.", "Aucune erreur. L'algorithme est prêt.", "No errors found. Ready to run."),
+
+            // Dialogs
+            ["BtnOk"] = new Entry("موافق", "OK", "OK"),
+            ["BtnCancel"] = new Entry("إلغاء", "Annuler", "Cancel"),
+            ["BtnInsertVar"] = new Entry("إدراج متغير", "Insérer variable", "Insert Variable"),
+            ["BtnAddText"] = new Entry("+ إضافة نص", "+ Ajouter texte", "+ Add Text"),
+            ["BtnAddExpr"] = new Entry("+ إضافة متغير/تعبير", "+ Ajouter var/calcul", "+ Add Var/Expr"),
+            ["LblVarName"] = new Entry("اسم المتغير:", "Nom de la variable :", "Variable Name:"),
+            ["LblConstName"] = new Entry("اسم الثابت:", "Nom de la constante :", "Constant Name:"),
+            ["LblVarType"] = new Entry("النوع:", "Type :", "Data Type:"),
+            ["LblExpression"] = new Entry("التعبير / القيمة:", "Expression / Valeur :", "Expression / Value:"),
+            ["LblCondition"] = new Entry("الشرط:", "Condition :", "Condition:"),
+            ["LblHasElse"] = new Entry("تضمين فرع «وإلا» (Else / Sinon)", "Inclure la branche Sinon (Else)", "Include Else branch"),
+            ["LblStartVal"] = new Entry("القيمة الابتدائية (من):", "Valeur initiale (de) :", "Start value (from):"),
+            ["LblEndVal"] = new Entry("القيمة النهائية (إلى):", "Valeur finale (à) :", "End value (to):"),
+            ["LblStepVal"] = new Entry("الخطوة (اختياري، الافتراضي 1):", "Pas (optionnel, défaut 1) :", "Step (optional, default 1):"),
+            ["LblComment"] = new Entry("نص التعليق:", "Texte du commentaire :", "Comment text:"),
+            ["LblWriteItems"] = new Entry("عناصر الطباعة (نص بين علامتي تنصيص أو متغير/تعبير):", "Éléments à afficher (texte entre guillemets ou variable/calcul) :", "Items to write (quoted text or variable/expression):"),
+            ["DlgConvertTitle"] = new Entry("تأكيد أنواع المتغيرات للتحويل", "Confirmer les types des variables", "Confirm Variable Types"),
+            ["DlgConvertHint"] = new Entry("تم استنتاج المتغيرات المستخدمة في المخطط الانسيابي. اختر النوع المناسب لكل متغير قبل الانتقال للخوارزمية الكتابية:", "Les variables utilisées dans l'organigramme ont été détectées. Choisissez le type de chacune :", "Variables used in the flowchart were detected. Choose the type for each:"),
+            ["QuickOpsHint"] = new Entry("أزرار سريعة (لتقليل الكتابة):", "Boutons rapides (sans saisie) :", "Quick insert buttons:"),
+
+            // Flowchart Hints
+            ["FlowStart"] = new Entry("START / بداية", "DÉBUT", "START"),
+            ["FlowEnd"] = new Entry("END / نهاية", "FIN", "END"),
+            ["FlowTrue"] = new Entry("صحيح (T)", "Vrai", "True"),
+            ["FlowFalse"] = new Entry("خطأ (F)", "Faux", "False"),
+            ["FlowHint"] = new Entry("اسحب شكلاً من اللوحة اليسرى وأفلته فوق أي نقطة دائرية في المخطط، أو انقر مرتين على أي شكل لتعديله.", "Glissez un modèle sur un point du diagramme, ou double-cliquez sur un bloc pour le modifier.", "Drag a template onto any circular dot, or double-click a block to edit it."),
+
+            // Localized Diagnostics
+            ["ERR_UNDECLARED_VAR"] = new Entry("المتغير '{0}' غير مصرّح به.", "La variable '{0}' n'est pas déclarée.", "Variable '{0}' is not declared."),
+            ["ERR_UNINITIALIZED_VAR"] = new Entry("المتغير '{0}' مستخدم قبل إسناد قيمة له.", "La variable '{0}' est utilisée sans valeur.", "Variable '{0}' is used before initialization."),
+            ["ERR_TYPE_MISMATCH"] = new Entry("عدم توافق في النوع: لا يمكن إسناد '{0}' إلى '{1}'.", "Type incompatible : impossible d'affecter '{0}' à '{1}'.", "Type mismatch: cannot assign '{0}' to '{1}'."),
+            ["ERR_MODIFY_CONST"] = new Entry("لا يمكن تعديل الثابت '{0}'.", "Impossible de modifier la constante '{0}'.", "Cannot modify constant '{0}'."),
+            ["ERR_DUPLICATE_DECL"] = new Entry("تصريح مكرر للاسم '{0}'.", "Déclaration en double pour '{0}'.", "Duplicate declaration for '{0}'."),
+            ["ERR_DIV_BY_ZERO"] = new Entry("خطأ: القسمة على صفر.", "Erreur : division par zéro.", "Error: division by zero."),
+            ["ERR_SQRT_NEGATIVE"] = new Entry("خطأ: لا يمكن حساب الجذر التربيعي لعدد سالب.", "Erreur : racine carrée d'un nombre négatif.", "Error: square root of negative number."),
+            ["ERR_INFINITE_LOOP"] = new Entry("تم إيقاف التنفيذ: تجاوز الحد الأقصى للخطوات ({0}) — احتمال وجود حلقة لانهائية.", "Exécution arrêtée : limite de {0} étapes dépassée (boucle infinie ?).", "Execution stopped: exceeded {0} steps (possible infinite loop)."),
+            ["ERR_INVALID_INPUT"] = new Entry("قيمة غير صالحة '{0}' للمتغير '{1}' من النوع '{2}'.", "Valeur invalide '{0}' pour '{1}' de type '{2}'.", "Invalid input '{0}' for '{1}' of type '{2}'."),
+            ["ERR_COND_NOT_BOOL"] = new Entry("الشرط يجب أن يكون منطقياً (boolean) وليس '{0}'.", "La condition doit être booléenne, pas '{0}'.", "Condition must be boolean, got '{0}'."),
+            ["ERR_NOT_NUMERIC"] = new Entry("التعبير يجب أن يكون عددياً.", "L'expression doit être numérique.", "Expression must be numeric."),
+            ["ERR_NOT_BOOLEAN"] = new Entry("التعبير يجب أن يكون منطقياً.", "L'expression doit être booléenne.", "Expression must be boolean."),
+            ["ERR_EMPTY_EXPR"] = new Entry("التعبير فارغ.", "L'expression est vide.", "Expression is empty."),
+            ["ERR_FOR_ZERO_STEP"] = new Entry("خطوة الحلقة For لا يمكن أن تساوي الصفر.", "Le pas de la boucle Pour ne peut pas être zéro.", "For loop step cannot be zero.")
+        };
+    }
+}

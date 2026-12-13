@@ -1,0 +1,199 @@
+<Window x:Class="AlgoDZ.App.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AlgoDZ"
+        Width="1280" Height="780"
+        MinWidth="980" MinHeight="620"
+        WindowStartupLocation="CenterScreen"
+        Background="#F4F6F9">
+    <DockPanel x:Name="RootDock">
+        <!-- Top Menu -->
+        <Menu DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#D0D7DE" BorderThickness="0,0,0,1" Padding="4,2">
+            <MenuItem x:Name="MenuFile">
+                <MenuItem x:Name="MenuNewTextual" Click="OnNewTextualClick"/>
+                <MenuItem x:Name="MenuNewFlowchart" Click="OnNewFlowchartClick"/>
+                <Separator/>
+                <MenuItem x:Name="MenuOpen" Click="OnOpenClick"/>
+                <MenuItem x:Name="MenuSave" Click="OnSaveClick"/>
+                <MenuItem x:Name="MenuSaveAs" Click="OnSaveAsClick"/>
+                <Separator/>
+                <MenuItem x:Name="MenuExportPng" Click="OnExportPngClick"/>
+                <MenuItem x:Name="MenuExportPdf" Click="OnExportPdfClick"/>
+                <Separator/>
+                <MenuItem x:Name="MenuExit" Click="OnExitClick"/>
+            </MenuItem>
+            <MenuItem x:Name="MenuMode">
+                <MenuItem x:Name="MenuConvertMode" Click="OnConvertModeClick"/>
+            </MenuItem>
+        </Menu>
+
+        <!-- Main Toolbar -->
+        <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#D0D7DE" BorderThickness="0,0,0,1" Padding="8,6">
+            <WrapPanel VerticalAlignment="Center">
+                <Button x:Name="BtnNewAlgo" Style="{StaticResource ToolbarButtonStyle}" Click="OnNewTextualClick"/>
+                <Button x:Name="BtnNewFlow" Style="{StaticResource ToolbarButtonStyle}" Click="OnNewFlowchartClick"/>
+                <Button x:Name="BtnOpen" Style="{StaticResource ToolbarButtonStyle}" Click="OnOpenClick"/>
+                <Button x:Name="BtnSave" Style="{StaticResource ToolbarButtonStyle}" Click="OnSaveClick"/>
+
+                <Rectangle Width="1" Height="22" Fill="#D0D7DE" Margin="6,0"/>
+
+                <Button x:Name="BtnRun" Style="{StaticResource ToolbarButtonStyle}" Background="#E8F5E9" Foreground="#1B5E20" FontWeight="SemiBold" Click="OnRunClick"/>
+                <Button x:Name="BtnStep" Style="{StaticResource ToolbarButtonStyle}" Background="#E3F2FD" Foreground="#0D47A1" FontWeight="SemiBold" Click="OnStepClick"/>
+                <Button x:Name="BtnStop" Style="{StaticResource ToolbarButtonStyle}" Background="#FFEBEE" Foreground="#B71C1C" Click="OnStopClick"/>
+                <Button x:Name="BtnCheck" Style="{StaticResource ToolbarButtonStyle}" Click="OnCheckClick"/>
+
+                <Rectangle Width="1" Height="22" Fill="#D0D7DE" Margin="6,0"/>
+
+                <Button x:Name="BtnConvert" Style="{StaticResource ToolbarButtonStyle}" Background="#FFF3E0" Foreground="#E65100" FontWeight="SemiBold" Click="OnConvertModeClick"/>
+                <Button x:Name="BtnPng" Style="{StaticResource ToolbarButtonStyle}" Click="OnExportPngClick"/>
+                <Button x:Name="BtnPdf" Style="{StaticResource ToolbarButtonStyle}" Click="OnExportPdfClick"/>
+
+                <Rectangle Width="1" Height="22" Fill="#D0D7DE" Margin="6,0"/>
+
+                <!-- Separated UI Language & Keyword Language Controls -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0">
+                    <TextBlock x:Name="LblUiLang" VerticalAlignment="Center" FontSize="12" Margin="0,0,4,0"/>
+                    <ComboBox x:Name="ComboUiLang" Width="88" FontSize="12" SelectionChanged="OnUiLangChanged">
+                        <ComboBoxItem Content="العربية" Tag="Arabic"/>
+                        <ComboBoxItem Content="Français" Tag="French"/>
+                        <ComboBoxItem Content="English" Tag="English"/>
+                    </ComboBox>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0">
+                    <TextBlock x:Name="LblCodeLang" VerticalAlignment="Center" FontSize="12" Margin="0,0,4,0"/>
+                    <ComboBox x:Name="ComboCodeLang" Width="88" FontSize="12" SelectionChanged="OnCodeLangChanged">
+                        <ComboBoxItem Content="English" Tag="English"/>
+                        <ComboBoxItem Content="Français" Tag="French"/>
+                    </ComboBox>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0">
+                    <TextBlock x:Name="LblAssignOp" VerticalAlignment="Center" FontSize="12" Margin="0,0,4,0"/>
+                    <ComboBox x:Name="ComboAssignOp" Width="54" FontSize="12" FontFamily="Consolas" SelectionChanged="OnAssignOpChanged">
+                        <ComboBoxItem Content="=" Tag="Equals"/>
+                        <ComboBoxItem Content="←" Tag="Arrow"/>
+                        <ComboBoxItem Content=":=" Tag="ColonEquals"/>
+                    </ComboBox>
+                </StackPanel>
+            </WrapPanel>
+        </Border>
+
+        <!-- Bottom Diagnostics Panel -->
+        <Border DockPanel.Dock="Bottom" Height="112" Background="#FFFFFF" BorderBrush="#D0D7DE" BorderThickness="0,1,0,0">
+            <DockPanel>
+                <Border DockPanel.Dock="Top" Background="#F1F5F9" Padding="8,4" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
+                    <TextBlock x:Name="LblDiagnosticsHeader" FontWeight="SemiBold" FontSize="12" Foreground="#334155"/>
+                </Border>
+                <ListBox x:Name="DiagnosticsList" BorderThickness="0" FontSize="12" Padding="4"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Main 3-Column Workspace -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="210" MinWidth="170"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*" MinWidth="400"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="320" MinWidth="240"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Palette (Drag & Drop or Click) -->
+            <Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#D0D7DE" BorderThickness="0,0,1,0">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Background="#1E5AA8" Padding="10,7">
+                        <TextBlock x:Name="LblPaletteTitle" Foreground="White" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap"/>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
+                        <StackPanel x:Name="PaletteStack"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="#E2E8F0"/>
+
+            <!-- Center Editor Host -->
+            <DockPanel Grid.Column="2">
+                <Border DockPanel.Dock="Top" x:Name="ModeBannerBorder" Background="#E3F2FD" BorderBrush="#BBDEFB" BorderThickness="0,0,0,1" Padding="10,5">
+                    <DockPanel>
+                        <TextBlock x:Name="LblModeBadge" FontWeight="Bold" FontSize="12.5" Foreground="#0D47A1" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="LblFilePath" HorizontalAlignment="Right" FontSize="11" Foreground="#475569" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
+                    </DockPanel>
+                </Border>
+                <ContentControl x:Name="EditorHost"/>
+            </DockPanel>
+
+            <GridSplitter Grid.Column="3" Width="4" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="#E2E8F0"/>
+
+            <!-- Right Execution & Watch Panel -->
+            <Grid Grid.Column="4" Background="#FFFFFF">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" MinHeight="180"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*" MinHeight="160"/>
+                </Grid.RowDefinitions>
+
+                <!-- Console -->
+                <DockPanel Grid.Row="0">
+                    <Border DockPanel.Dock="Top" Background="#1E293B" Padding="8,6">
+                        <TextBlock x:Name="LblConsoleHeader" Foreground="White" FontWeight="SemiBold" FontSize="12"/>
+                    </Border>
+
+                    <!-- Input prompt bar (shown when WaitingForInput) -->
+                    <Border x:Name="InputBarBorder" DockPanel.Dock="Bottom" Background="#FFF8E1" BorderBrush="#FFB300" BorderThickness="0,1,0,0" Padding="6" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock x:Name="LblInputPrompt" FontSize="12" FontWeight="SemiBold" Foreground="#E65100" Margin="0,0,0,4" TextWrapping="Wrap"/>
+                            <DockPanel>
+                                <Button x:Name="BtnSendInput" DockPanel.Dock="Right" Padding="10,4" Margin="4,0,0,0" Background="#1E5AA8" Foreground="White" Click="OnSendInputClick"/>
+                                <TextBox x:Name="TxtConsoleInput" FontFamily="Consolas" FontSize="13" Padding="5,3" FlowDirection="LeftToRight" KeyDown="OnConsoleInputKeyDown"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBox x:Name="ConsoleOutputBox"
+                             IsReadOnly="True"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto"
+                             Background="#111827"
+                             Foreground="#FACC15"
+                             FontFamily="Consolas"
+                             FontSize="13"
+                             Padding="8"
+                             FlowDirection="LeftToRight"
+                             BorderThickness="0"/>
+                </DockPanel>
+
+                <GridSplitter Grid.Row="1" Height="4" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="#CBD5E1"/>
+
+                <!-- Variables Watch & Trace Tabs -->
+                <DockPanel Grid.Row="2">
+                    <Border DockPanel.Dock="Top" Background="#F1F5F9" Padding="8,5" BorderBrush="#D0D7DE" BorderThickness="0,1,0,1">
+                        <TextBlock x:Name="LblWatchHeader" FontWeight="SemiBold" FontSize="12" Foreground="#1E293B"/>
+                    </Border>
+                    <TabControl BorderThickness="0">
+                        <TabItem x:Name="TabWatchVars" Header="Variables">
+                            <DataGrid x:Name="WatchGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" FontFamily="Consolas" FontSize="12">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn x:Name="ColWatchName" Binding="{Binding Name}" Width="80"/>
+                                    <DataGridTextColumn x:Name="ColWatchType" Binding="{Binding TypeLabel}" Width="75"/>
+                                    <DataGridTextColumn x:Name="ColWatchValue" Binding="{Binding Value}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </TabItem>
+                        <TabItem x:Name="TabTraceLog" Header="Trace">
+                            <DataGrid x:Name="TraceGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" FontFamily="Consolas" FontSize="11.5">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn x:Name="ColTraceStep" Binding="{Binding StepNumber}" Width="42"/>
+                                    <DataGridTextColumn x:Name="ColTraceAction" Binding="{Binding Action}" Width="*"/>
+                                    <DataGridTextColumn x:Name="ColTraceVal" Binding="{Binding NewValue}" Width="70"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </TabItem>
+                    </TabControl>
+                </DockPanel>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</Window>
