@@ -54,9 +54,9 @@ namespace AlgoDZ.Core.Runtime
         private readonly AssignmentOperator _assignOp;
         private readonly bool _strictTyping;
         private readonly Stack<BlockFrame> _frames = new Stack<BlockFrame>();
-        private readonly Dictionary<string, AlgoValue> _values = new Dictionary<string, AlgoValue>(StringComparer.Ordinal);
-        private readonly Dictionary<string, DataType> _declaredTypes = new Dictionary<string, DataType>(StringComparer.Ordinal);
-        private readonly HashSet<string> _constants = new HashSet<string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, AlgoValue> _values = new Dictionary<string, AlgoValue>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, DataType> _declaredTypes = new Dictionary<string, DataType>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _constants = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _variableOrder = new List<string>();
 
         private ReadStatement _pendingRead;
@@ -106,7 +106,7 @@ namespace AlgoDZ.Core.Runtime
                     _declaredTypes[c.Name] = c.Type;
                     _values[c.Name] = val;
                     _constants.Add(c.Name);
-                    if (!_variableOrder.Contains(c.Name, StringComparer.Ordinal))
+                    if (!_variableOrder.Contains(c.Name, StringComparer.OrdinalIgnoreCase))
                         _variableOrder.Add(c.Name);
                 }
 
@@ -114,7 +114,7 @@ namespace AlgoDZ.Core.Runtime
                 {
                     if (string.IsNullOrWhiteSpace(v.Name)) continue;
                     _declaredTypes[v.Name] = v.Type;
-                    if (!_variableOrder.Contains(v.Name, StringComparer.Ordinal))
+                    if (!_variableOrder.Contains(v.Name, StringComparer.OrdinalIgnoreCase))
                         _variableOrder.Add(v.Name);
                 }
 
@@ -495,7 +495,7 @@ namespace AlgoDZ.Core.Runtime
             }
             else
             {
-                if (!_variableOrder.Contains(name, StringComparer.Ordinal))
+                if (!_variableOrder.Contains(name, StringComparer.OrdinalIgnoreCase))
                     _variableOrder.Add(name);
             }
             _values[name] = value;

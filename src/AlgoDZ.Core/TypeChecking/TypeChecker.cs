@@ -15,8 +15,8 @@ namespace AlgoDZ.Core.TypeChecking
             if (doc == null) return diagnostics;
 
             bool strict = doc.Mode == ProjectMode.Textual;
-            var symbolTypes = new Dictionary<string, DataType>(StringComparer.Ordinal);
-            var constantNames = new HashSet<string>(StringComparer.Ordinal);
+            var symbolTypes = new Dictionary<string, DataType>(StringComparer.OrdinalIgnoreCase);
+            var constantNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             // Check constants
             foreach (var c in doc.Constants)
@@ -247,9 +247,9 @@ namespace AlgoDZ.Core.TypeChecking
         /// </summary>
         public static List<VariableDeclaration> InferVariablesFromFlowchart(AlgorithmDocument doc)
         {
-            var existing = new Dictionary<string, DataType>(StringComparer.Ordinal);
+            var existing = new Dictionary<string, DataType>(StringComparer.OrdinalIgnoreCase);
             var order = new List<string>();
-            var constants = new HashSet<string>(doc.Constants.Select(c => c.Name), StringComparer.Ordinal);
+            var constants = new HashSet<string>(doc.Constants.Select(c => c.Name), StringComparer.OrdinalIgnoreCase);
 
             foreach (var v in doc.Variables)
             {

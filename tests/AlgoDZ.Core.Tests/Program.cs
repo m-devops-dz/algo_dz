@@ -30,7 +30,7 @@ namespace AlgoDZ.Core.Tests
             RunTest("Curriculum_03_InfoSubjectAverage_FrenchComma", TestInfoAverage);
             RunTest("Curriculum_04_ClassAverage_PassFailResit", TestClassAveragePassFailResit);
             RunTest("Curriculum_05_PositiveNegativeZero", TestPositiveNegativeZero);
-            RunTest("Curriculum_06_RectanglePerimeter_L_and_l", TestRectanglePerimeterCaseSensitive);
+            RunTest("Curriculum_06_RectanglePerimeter_And_CaseInsensitive", TestRectanglePerimeterCaseInsensitive);
             RunTest("Curriculum_07_Max2Numbers", TestMax2Numbers);
             RunTest("Curriculum_08_EvenOrOdd", TestEvenOrOdd);
             RunTest("Curriculum_09_AbsoluteValue", TestAbsoluteValue);
@@ -337,17 +337,17 @@ end";
             Assert(RunTextualAlgo(src, "0")[0] == "معدوم", "0 is zero");
         }
 
-        private static void TestRectanglePerimeterCaseSensitive()
+        private static void TestRectanglePerimeterCaseInsensitive()
         {
             string src = @"Algorithm rect_perim
-    var L, l, P: real;
+    var Longueur, largeur, P: real;
 start
-    Read(L);
-    Read(l);
-    P = (L + l) * 2;
+    Read(longueur);
+    Read(Largeur);
+    p = (LONGUEUR + largeur) * 2;
     Write(P);
 end";
-            Assert(RunTextualAlgo(src, "10", "4")[0] == "28", "Perimeter of L=10, l=4 should be 28");
+            Assert(RunTextualAlgo(src, "10", "4")[0] == "28", "Perimeter of 10 and 4 should be 28 (case-insensitive vars)");
         }
 
         private static void TestMax2Numbers()

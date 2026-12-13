@@ -271,7 +271,7 @@ namespace AlgoDZ.Core.Expressions
 
         public static HashSet<string> ExtractIdentifiers(string expression)
         {
-            var ids = new HashSet<string>(StringComparer.Ordinal);
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (string.IsNullOrWhiteSpace(expression)) return ids;
             try
             {
